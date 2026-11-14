@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 )
@@ -21,6 +22,8 @@ type ModelAvailabilityDiagnosis struct {
 	// HasModelSupport is true if at least one account's model mapping admits
 	// the requested model.
 	HasModelSupport bool
+	// ModelCooldown is the earliest retry when all matching accounts are cooling down.
+	ModelCooldown time.Duration
 }
 
 // ModelAvailabilityDiagnoser is implemented by gateway services that can
@@ -102,9 +105,22 @@ func (s *GatewayService) DiagnoseModelAvailabilityForPlatform(
 			continue
 		}
 		diag.HasAccountsInPool = true
-		if s.isModelSupportedByAccountWithContext(ctx, &accounts[i], requestedModel) {
-			diag.HasModelSupport = true
+		account := &accounts[i]
+		if !s.isModelSupportedByAccountWithContext(ctx, account, requestedModel) {
+			continue
+		}
+		diag.HasModelSupport = true
+		if account.Platform != PlatformAntigravity || !account.IsSchedulable() || account.IsSchedulableForModelWithContext(ctx, requestedModel) {
+			diag.ModelCooldown = 0
 			return diag
+		}
+		wait := account.GetModelRateLimitRemainingTimeWithContext(ctx, requestedModel)
+		if wait <= 0 {
+			diag.ModelCooldown = 0
+			return diag
+		}
+		if diag.ModelCooldown == 0 || wait < diag.ModelCooldown {
+			diag.ModelCooldown = wait
 		}
 	}
 	return diag

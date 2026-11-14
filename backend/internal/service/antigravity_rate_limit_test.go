@@ -1291,3 +1291,13 @@ func TestNormalizeAntigravityModelName(t *testing.T) {
 		})
 	}
 }
+
+func TestAntigravityGeneric429LimitsOnlyRejectedModel(t *testing.T) {
+	repo := &stubAntigravityAccountRepo{}
+	svc := &AntigravityGatewayService{accountRepo: repo}
+	account := &Account{ID: 789, Platform: PlatformAntigravity}
+	body := []byte(`{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","message":"Resource has been exhausted (e.g. check quota)."}}`)
+	svc.handleUpstreamError(context.Background(), "[test]", account, 429, nil, body, "gemini-4-hydrogen-medium", 12, "", false)
+	require.Len(t, repo.modelRateLimitCalls, 1)
+	require.Equal(t, "gemini-4-hydrogen-medium", repo.modelRateLimitCalls[0].modelKey)
+}

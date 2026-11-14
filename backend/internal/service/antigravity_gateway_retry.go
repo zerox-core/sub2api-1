@@ -1266,9 +1266,9 @@ func (s *AntigravityGatewayService) handleUpstreamError(
 		}
 		if modelKey != "" {
 			ra := s.resolveResetTime(resetAt, defaultDur)
-			if !s.setAntigravityModelRateLimits(ctx, s.accountRepo, account, modelKey, prefix, statusCode, ra, false) {
-				logger.LegacyPrintf("service.antigravity_gateway", "%s status=429 model_rate_limit_set_failed model=%s", prefix, modelKey)
-			} else {
+			// A generic 429 does not establish a shared Gemini quota failure.
+			if setModelRateLimitByModelName(ctx, s.accountRepo, account.ID, modelKey, prefix, statusCode, ra, false) {
+				s.updateAccountModelRateLimitInCache(ctx, account, modelKey, ra)
 				logger.LegacyPrintf("service.antigravity_gateway", "%s status=429 model_rate_limited model=%s account=%d reset_at=%v reset_in=%v",
 					prefix, modelKey, account.ID, ra.Format("15:04:05"), time.Until(ra).Truncate(time.Second))
 			}

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -302,4 +303,16 @@ func TestClassifySelectionFailureError_StillUpgradesNonModelNotFoundFallback(t *
 	require.Equal(t, http.StatusTooManyRequests, got.Status)
 	require.Equal(t, "rate_limit_error", got.ErrType)
 	require.False(t, got.ModelNotFound)
+}
+
+func TestClassifyNoAccountError_AntigravityCooldown(t *testing.T) {
+	c := newTestGinContextWithRequest()
+	apiKey := &service.APIKey{GroupID: ptrInt64(7)}
+	diag := &fakeDiagnoser{resp: service.ModelAvailabilityDiagnosis{
+		HasAccountsInPool: true, HasModelSupport: true, ModelCooldown: 1500 * time.Millisecond,
+	}}
+	classification := classifyNoAccountErrorFromGin(c, diag, apiKey, "gemini-4-hydrogen-medium", "", service.PlatformAntigravity)
+	require.Equal(t, http.StatusTooManyRequests, classification.Status)
+	require.Equal(t, "rate_limit_error", classification.ErrType)
+	require.Equal(t, "2", c.Writer.Header().Get("Retry-After"))
 }
