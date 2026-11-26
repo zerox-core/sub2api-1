@@ -661,6 +661,12 @@ func (a *Account) resolveModelMapping(rawMapping map[string]any) map[string]stri
 	}
 	if len(result) > 0 {
 		if a.Platform == domain.PlatformAntigravity {
+			// 这里补的是"可调度性"，不是"明确映射"：这些条目只进内存映射表，
+			// 不落库到 credentials，因此 accountRawModelMappingHasKey 判 false，
+			// resolveGeminiThinkingVariant 仍会按客户端 thinking 档位选变体。
+			//
+			// 已移除 gemini-3.7-flash*：该代在上游整代退役（2026-11-26 实测裸名
+			// 与全部档位变体一致 404），注入只会制造死候选。
 			ensureAntigravityDefaultPassthroughs(result, []string{
 				"claude-opus-5-5",
 				"claude-opus-5-5-medium",
@@ -669,16 +675,18 @@ func (a *Account) resolveModelMapping(rawMapping map[string]any) map[string]stri
 				"gemini-3-flash",
 				"gemini-3.1-pro-high",
 				"gemini-3.1-pro-low",
-				"gemini-3.7-flash",
-				"gemini-3.7-flash-high",
-				"gemini-3.7-flash-low",
-				"gemini-3.7-flash-medium",
-				"gemini-3.7-flash-tiered",
 				"gemini-3.8-flash",
 				"gemini-3.8-flash-high",
 				"gemini-3.8-flash-low",
 				"gemini-3.8-flash-medium",
 				"gemini-3.8-flash-tiered",
+				// Gemini 4 Hydrogen：裸名保留自动推导（按 thinking 档位落到
+				// -low/-medium/-high），与 3.8-flash 同一套语义。
+				"gemini-4-hydrogen",
+				"gemini-4-hydrogen-low",
+				"gemini-4-hydrogen-medium",
+				"gemini-4-hydrogen-high",
+				"gemini-4-hydrogen-xhigh",
 			})
 			applyAntigravityGemini31ProAliases(result)
 		}

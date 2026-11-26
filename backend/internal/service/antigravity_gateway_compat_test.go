@@ -380,14 +380,18 @@ func TestAntigravityCompatPreservesChatTokenLimit(t *testing.T) {
 		want int64
 	}{
 		{
-			name: "legacy max_tokens below bridge floor",
+			// Tiny max_tokens are raised to the floor: forwarding them verbatim
+			// let Gemini thinking models burn the whole budget on thoughts and
+			// return an empty body, which sub2api then treated as an empty
+			// stream and cooled the account down.
+			name: "legacy max_tokens below bridge floor is raised to floor",
 			body: `{"model":"gemini-3.1-pro-high","messages":[{"role":"user","content":"ok"}],"max_tokens":8}`,
-			want: 8,
+			want: antigravityCompatMinMaxTokens,
 		},
 		{
 			name: "max_completion_tokens takes precedence",
 			body: `{"model":"gemini-3.1-pro-high","messages":[{"role":"user","content":"ok"}],"max_tokens":8,"max_completion_tokens":13}`,
-			want: 13,
+			want: antigravityCompatMinMaxTokens,
 		},
 		{
 			name: "max_tokens at safe ceiling is preserved",
@@ -449,6 +453,43 @@ func TestPreserveChatCompletionTokenLimitIgnoresAbsentAndNonPositiveValues(t *te
 }
 
 func antigravityCompatIntPtr(v int) *int { return &v }
+
+// Clients such as WorkBuddy probe connectivity with a tiny max_tokens (1/5/16).
+// Gemini thinking models spend that budget on thoughts, leaving an empty body
+// with finishReason=MAX_TOKENS, which used to be misread as an empty stream and
+// cooled the account down. Keep the floor in sync with apicompat's
+// minMaxOutputTokens so those probes cannot exhaust the whole group.
+func TestPreserveChatCompletionTokenLimitClampsTinyValuesUp(t *testing.T) {
+	tests := []struct {
+		name string
+		req  apicompat.ChatCompletionsRequest
+		want int
+	}{
+		{name: "max_tokens=1 raised to floor", req: apicompat.ChatCompletionsRequest{MaxTokens: antigravityCompatIntPtr(1)}, want: antigravityCompatMinMaxTokens},
+		{name: "max_tokens=5 raised to floor", req: apicompat.ChatCompletionsRequest{MaxTokens: antigravityCompatIntPtr(5)}, want: antigravityCompatMinMaxTokens},
+		{name: "max_tokens=16 raised to floor", req: apicompat.ChatCompletionsRequest{MaxTokens: antigravityCompatIntPtr(16)}, want: antigravityCompatMinMaxTokens},
+		{name: "max_tokens at floor untouched", req: apicompat.ChatCompletionsRequest{MaxTokens: antigravityCompatIntPtr(antigravityCompatMinMaxTokens)}, want: antigravityCompatMinMaxTokens},
+		{name: "max_tokens above floor untouched", req: apicompat.ChatCompletionsRequest{MaxTokens: antigravityCompatIntPtr(1024)}, want: 1024},
+		{name: "max_completion_tokens=1 raised to floor", req: apicompat.ChatCompletionsRequest{MaxTokens: antigravityCompatIntPtr(4096), MaxCompletionTokens: antigravityCompatIntPtr(1)}, want: antigravityCompatMinMaxTokens},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			claudeRequest := &apicompat.AnthropicRequest{MaxTokens: 4096}
+			preserveChatCompletionTokenLimit(&tt.req, claudeRequest)
+			require.Equal(t, tt.want, claudeRequest.MaxTokens)
+		})
+	}
+}
+
+func TestPreserveChatCompletionTokenLimitCapsOversizedValues(t *testing.T) {
+	claudeRequest := &apicompat.AnthropicRequest{MaxTokens: 4096}
+	preserveChatCompletionTokenLimit(
+		&apicompat.ChatCompletionsRequest{MaxTokens: antigravityCompatIntPtr(antigravityCompatMaxTokens + 1)},
+		claudeRequest,
+	)
+	require.Equal(t, antigravityCompatMaxTokens, claudeRequest.MaxTokens)
+}
 
 func TestAntigravityCompatRoutesByMappedModelFamily(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -1036,6 +1077,77 @@ func TestAntigravityCompatEmptyAfterKeepaliveReportsStreamError(t *testing.T) {
 			require.Equal(t, ": ping\n\n", recorder.Body.String())
 			require.False(t, IsResponseCommitted(c))
 			require.True(t, AntigravityKeepaliveAdjustedWrittenSize(c) < 0)
+		})
+	}
+}
+
+// When the upstream stops because the output budget ran out
+// (finishReason=MAX_TOKENS), thinking models may spend that budget on thoughts
+// and return an empty body. That is a legitimate result, not "upstream produced
+// nothing", so it must not trigger failover or temp-unschedule the account.
+func TestAntigravityCompatTokenBudgetStopIsNotTreatedAsEmptyStream(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	// Minimal MAX_TOKENS finish frame: no text, only the stop reason and usage.
+	const budgetStopChunk = `data: {"response":{"candidates":[{"content":{"role":"model"},"finishReason":"MAX_TOKENS"}],"usageMetadata":{"candidatesTokenCount":0,"thoughtsTokenCount":13,"promptTokenCount":42}}}`
+
+	for _, tt := range []struct {
+		name    string
+		adapter antigravityCompatStreamAdapter
+		// wantFinish is each protocol's canonical spelling of "stopped because
+		// the output budget ran out": Chat Completions uses
+		// finish_reason=length, Responses uses incomplete_details.
+		wantFinish string
+	}{
+		{"chat completions", newAntigravityChatStreamAdapter("gemini-3.8-flash", false), `"finish_reason":"length"`},
+		{"responses", newAntigravityResponsesStreamAdapter("gemini-3.8-flash"), `"incomplete_details":{"reason":"max_output_tokens"}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			c, recorder := newAntigravityCompatContext(http.MethodPost, "/", nil)
+			writer := newAntigravityClientWriter(c.Writer, c.Writer, "test").WithContext(c)
+			writer.beforeFirstWrite = func() { c.Header("Content-Type", "text/event-stream") }
+			session := newAntigravityCompatStreamSession("gemini-3.8-flash", time.Now(), tt.adapter, writer)
+
+			session.consume(budgetStopChunk)
+			require.Equal(t, "MAX_TOKENS", session.processor.FinishReason())
+			require.True(t, session.processor.StoppedOnTokenBudget())
+			require.False(t, session.hasMeaningfulData(), "this stream really has no body")
+
+			result, err := handleAntigravityCompatEmptyStream(c, session)
+			require.NoError(t, err, "budget stop must not be treated as an empty stream")
+			require.NotNil(t, result)
+			require.Contains(t, recorder.Body.String(), tt.wantFinish,
+				"the budget-stop reason must reach the client")
+		})
+	}
+}
+
+// Counter-test: a genuinely empty stream without MAX_TOKENS must still fail
+// over, so the account cooldown guard is not weakened.
+func TestAntigravityCompatRealEmptyStreamStillFailsOver(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	for _, tt := range []struct {
+		name    string
+		adapter antigravityCompatStreamAdapter
+	}{
+		{"chat completions", newAntigravityChatStreamAdapter("gemini-3.8-flash", false)},
+		{"responses", newAntigravityResponsesStreamAdapter("gemini-3.8-flash")},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			c, _ := newAntigravityCompatContext(http.MethodPost, "/", nil)
+			writer := newAntigravityClientWriter(c.Writer, c.Writer, "test").WithContext(c)
+			writer.beforeFirstWrite = func() { c.Header("Content-Type", "text/event-stream") }
+			session := newAntigravityCompatStreamSession("gemini-3.8-flash", time.Now(), tt.adapter, writer)
+
+			session.consume(`data: {"response":{"candidates":[{"content":{"role":"model"}}]}}`)
+			require.False(t, session.processor.StoppedOnTokenBudget())
+
+			result, err := handleAntigravityCompatEmptyStream(c, session)
+			var failoverErr *UpstreamFailoverError
+			require.ErrorAs(t, err, &failoverErr)
+			require.True(t, failoverErr.RetryableOnSameAccount)
+			require.Nil(t, result)
 		})
 	}
 }

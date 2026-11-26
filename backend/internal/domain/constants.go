@@ -173,14 +173,18 @@ var DefaultAntigravityModelMapping = map[string]string{
 	"gemini-3.1-flash-image": "gemini-3.1-flash-image",
 	// Gemini 3.1 image preview 映射
 	"gemini-3.1-flash-image-preview": "gemini-3.1-flash-image",
-	// Gemini 3.7 Flash tiered models
-	"gemini-3.7-flash":        "gemini-3.7-flash",
-	"gemini-3.7-flash-high":   "gemini-3.7-flash-high",
-	"gemini-3.7-flash-low":    "gemini-3.7-flash-low",
-	"gemini-3.7-flash-medium": "gemini-3.7-flash-medium",
-	"gemini-3.7-flash-tiered": "gemini-3.7-flash-tiered",
+	// Gemini 3.7 Flash 整代已在上游退役：2026-11-26 实测裸名与全部档位变体
+	// 在 Pro 号上一致返回 404 "Requested entity was not found."，不是映射问题
+	// 而是上游目录已下架。保留在默认表只会让新账号把死模型写进白名单
+	// （客户端选到后又 404），因此整代从默认表移除。
+	//
 	// Gemini 3.8 Flash tiered models
-	"gemini-3.8-flash":        "gemini-3.8-flash",
+	// 注意：这里刻意不写"裸名 → 裸名"的自映射。
+	// 上游目录只有带后缀的变体，裸名一旦以自映射形式落进 credentials，
+	// resolveGeminiThinkingVariant 会把它判成用户意图、跳过变体推导，
+	// 直接把裸名发给上游换回 404（账号 61/66 都踩过）。
+	// 裸名的可调度性改由 resolveModelMapping 的运行时注入保证：那条不进
+	// credentials，accountRawModelMappingHasKey 返回 false，推导照常生效。
 	"gemini-3.8-flash-high":   "gemini-3.8-flash-high",
 	"gemini-3.8-flash-low":    "gemini-3.8-flash-low",
 	"gemini-3.8-flash-medium": "gemini-3.8-flash-medium",

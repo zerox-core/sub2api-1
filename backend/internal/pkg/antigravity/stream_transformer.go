@@ -42,6 +42,11 @@ type StreamingProcessor struct {
 	imageOutputTokens     int
 	hasContent            bool
 	malformedFunctionCall bool
+
+	// finishReason 记录上游最后一次给出的结束原因（如 STOP / MAX_TOKENS）。
+	// 用于区分「上游什么都没吐」与「上游因预算耗尽而合法只吐了思考」：
+	// 后者正文为空但不是故障，不该被当成空流去熔断账号。
+	finishReason string
 }
 
 // NewStreamingProcessor 创建流式响应处理器
@@ -143,6 +148,7 @@ func (p *StreamingProcessor) ProcessLine(line string) []byte {
 			}
 		}
 		if finishReason != "" {
+			p.finishReason = finishReason
 			_, _ = result.Write(p.emitFinish(finishReason))
 		}
 	}
@@ -186,6 +192,18 @@ func (p *StreamingProcessor) HasContent() bool {
 // HasMalformedFunctionCall reports an upstream tool-call generation failure.
 func (p *StreamingProcessor) HasMalformedFunctionCall() bool {
 	return p.malformedFunctionCall
+}
+
+// FinishReason 返回上游最后一次给出的结束原因（如 STOP / MAX_TOKENS），未知时为空。
+func (p *StreamingProcessor) FinishReason() string {
+	return p.finishReason
+}
+
+// StoppedOnTokenBudget 报告本次流是否因输出预算耗尽而结束。
+// 上游思考模型会先把预算花在 thoughts 上，正文可能为空但这不是故障：
+// 调用方应据此区分「合法空正文」与「上游真没响应」。
+func (p *StreamingProcessor) StoppedOnTokenBudget() bool {
+	return strings.EqualFold(p.finishReason, "MAX_TOKENS")
 }
 
 // emitMessageStart 发送 message_start 事件

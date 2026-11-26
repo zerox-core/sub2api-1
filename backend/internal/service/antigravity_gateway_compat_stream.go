@@ -153,6 +153,27 @@ func (s *antigravityCompatStreamSession) hasMeaningfulData() bool {
 	return s.meaningfulData || s.processor.HasContent()
 }
 
+// flushPendingEvents 放行此前因"无语义内容"被扣押的缓冲事件。
+// 只用于确认上游是按输出预算正常收尾（MAX_TOKENS）的场景：此时正文本来就为空，
+// 但 message_start / message_delta(含 stop_reason) / message_stop 必须发给客户端，
+// 否则客户端看到的是一个没有结束原因的残缺流。
+func (s *antigravityCompatStreamSession) flushPendingEvents() {
+	if s.meaningfulData || len(s.pendingEvents) == 0 {
+		return
+	}
+	if s.writer.Disconnected() {
+		s.pendingEvents = nil
+		return
+	}
+	s.meaningfulData = true
+	ms := int(time.Since(s.startTime).Milliseconds())
+	s.firstTokenMs = &ms
+	for i := range s.pendingEvents {
+		s.adapter.Emit(&s.pendingEvents[i], s.writer)
+	}
+	s.pendingEvents = nil
+}
+
 func (s *antigravityCompatStreamSession) writePreContentKeepalive(now time.Time) {
 	// 首字节前的保活只是为了让代理/客户端不因空闲掐断连接，它不构成语义响应。
 	// 心跳字节通过 WriteKeepalive 登记到 gin.Context，换号判定会用
@@ -176,6 +197,21 @@ func (s *antigravityCompatStreamSession) finish() (*antigravityStreamResult, err
 				ResponseBody:           []byte(`{"error":"malformed function call from upstream"}`),
 				RetryableOnSameAccount: false,
 			}
+		}
+		// 上游因输出预算耗尽而结束（finishReason=MAX_TOKENS）时，思考模型可能把
+		// 预算全花在 thoughts 上，正文为空但这是合法结果，不是"上游没响应"。
+		// 这类请求若被当成空流，会对正常账号执行 temp-unschedule（20s→2m），
+		// 客户端只发极小 max_tokens 的探测就能把整组账号打进冷却
+		// （WorkBuddy 探测 max_tokens=1 时触发 502 All available accounts exhausted）。
+		// 因此这里按正常收尾处理，让客户端拿到 max_tokens 的 finish_reason。
+		if s.processor.StoppedOnTokenBudget() {
+			// 此时 message_start / message_delta / message_stop 都还压在
+			// pendingEvents 里（因为没有"语义内容"，emitOrBuffer 不会放行）。
+			// 必须显式放行，否则客户端拿不到 finish_reason=max_tokens，
+			// 只会看到一个居空的 stop。
+			s.flushPendingEvents()
+			s.adapter.Finalize(s.writer)
+			return s.result(s.writer.Disconnected()), nil
 		}
 		// 即使已经发过首字节前心跳，也必须能换号：客户端只收到 SSE 注释，
 		// 真正的错误帧由 handler 在换号全部失败后统一补写。
@@ -392,7 +428,18 @@ func (s *AntigravityGatewayService) handleAntigravityCompatStreamWithKeepaliveIn
 }
 
 func handleAntigravityCompatEmptyStream(c *gin.Context, session *antigravityCompatStreamSession) (*antigravityStreamResult, error) {
-	// 上游结束但没有任何语义内容：无论此前是否发过首字节前心跳，都应换号。
+	// 上游确实结束但没有任何语义内容。
+	// 例外：finishReason=MAX_TOKENS 说明上游是按请求的输出预算正常收尾的
+	// （思考模型把预算花在 thoughts 上，正文为空）。这是合法的空正文，
+	// 不是"上游没响应"，不能触发换号与 temp-unschedule 熔断。
+	if session.processor.StoppedOnTokenBudget() {
+		// 见 finish() 同名分支：必须先把被扣押的 message_start / message_delta
+		// 放行，客户端才能拿到 finish_reason=max_tokens。
+		session.flushPendingEvents()
+		session.adapter.Finalize(session.writer)
+		return session.result(session.writer.Disconnected()), nil
+	}
+	// 无论此前是否发过首字节前心跳，都应换号。
 	return nil, antigravityCompatEmptyStreamError()
 }
 
