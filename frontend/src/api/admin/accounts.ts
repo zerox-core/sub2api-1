@@ -1163,6 +1163,7 @@ export interface AntigravityQuotaSnapshot {
   account_id: number
   email?: string
   fetched_at: string
+  source?: string
   groups: AntigravityQuotaGroup[]
 }
 

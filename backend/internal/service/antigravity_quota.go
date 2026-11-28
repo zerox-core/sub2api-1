@@ -34,6 +34,7 @@ type AntigravityQuotaSnapshot struct {
 	AccountID int64                   `json:"account_id"`
 	Email     string                  `json:"email,omitempty"`
 	FetchedAt string                  `json:"fetched_at"`
+	Source    string                  `json:"source"`
 	Groups    []AntigravityQuotaGroup `json:"groups"`
 }
 
@@ -129,7 +130,11 @@ func (s *AntigravityQuotaService) fetchQuota(ctx context.Context, account *Accou
 	}
 	client := &http.Client{Timeout: 30 * time.Second, Transport: transport}
 
-	apiURL := antigravity.BaseURL + "/v1internal:retrieveUserQuotaSummary"
+	baseURL := resolveAntigravityForwardBaseURL(account)
+	if baseURL == "" {
+		return nil, fmt.Errorf("no Antigravity upstream configured")
+	}
+	apiURL := baseURL + "/v1internal:retrieveUserQuotaSummary"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, apiURL, strings.NewReader("{}"))
 	if err != nil {
 		return nil, err
@@ -168,6 +173,7 @@ func (s *AntigravityQuotaService) fetchQuota(ctx context.Context, account *Accou
 	snapshot := &AntigravityQuotaSnapshot{
 		AccountID: account.ID,
 		FetchedAt: time.Now().Format("2006-01-02 15:04:05"),
+		Source:    baseURL,
 		Groups:    make([]AntigravityQuotaGroup, 0, len(parsed.Groups)),
 	}
 	if email, ok := account.Credentials["email"].(string); ok {
@@ -192,11 +198,15 @@ func (s *AntigravityQuotaService) fetchQuota(ctx context.Context, account *Accou
 	return snapshot, nil
 }
 
-// antigravityQuotaGroupKey 与 hub 口径一致：显示名或桶 ID 含 gemini → gemini 组，否则 third（Claude/GPT）。
 func antigravityQuotaGroupKey(displayName string) string {
-	dn := strings.ToLower(displayName)
-	if strings.Contains(dn, "gemini") {
+	switch name := strings.ToLower(strings.TrimSpace(displayName)); name {
+	case "gemini models", "gemini":
 		return "gemini"
+	case "gemini 4 argon", "gemini 4 argon models":
+		return "argon"
+	case "claude and gpt models":
+		return "third"
+	default:
+		return name
 	}
-	return "third"
 }

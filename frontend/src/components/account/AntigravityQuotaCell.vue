@@ -1,5 +1,8 @@
 <template>
-  <div v-if="visibleBuckets.length" class="mt-0.5 flex flex-wrap items-center gap-1" :title="tooltip">
+  <div v-if="snapshot || failed" class="mt-0.5 flex flex-wrap items-center gap-1" :title="tooltip">
+    <span v-if="failed || !visibleBuckets.length" class="text-[10px] text-gray-500">
+      {{ failed && snapshot ? '额度刷新失败 · 旧数据' : '额度未知' }}
+    </span>
     <span
       v-for="b in visibleBuckets"
       :key="b.key"
@@ -29,13 +32,15 @@ const props = defineProps<{ accountId: number }>()
 
 const snapshot = ref<AntigravityQuotaSnapshot | null>(null)
 const refreshing = ref(false)
+const failed = ref(false)
 let timer: ReturnType<typeof setInterval> | null = null
 
 const visibleBuckets = computed(() => {
   const groups = snapshot.value?.groups ?? []
   const out: { key: string; label: string; pct: string; cls: string }[] = []
   for (const g of groups) {
-    const gl = g.key === 'gemini' ? 'G' : 'C'
+    const labels: Record<string, string> = { gemini: 'G', third: 'C', argon: 'Argon ' }
+    const gl = /argon/i.test(g.display_name) ? 'Argon ' : (labels[g.key] ?? `${g.display_name || g.key} `)
     for (const b of g.buckets) {
       if (b.remaining == null) continue
       const pctVal = Math.round(b.remaining * 100)
@@ -46,7 +51,7 @@ const visibleBuckets = computed(() => {
       } else if (b.remaining <= 0.25) {
         cls = 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400'
       }
-      out.push({ key: `${gl}-${b.window}`, label: gl + (b.window === 'weekly' ? '周' : '5h'), pct, cls })
+      out.push({ key: JSON.stringify([g.display_name, b.bucket_id, b.window]), label: gl + (b.window === 'weekly' ? '周' : b.window), pct, cls })
     }
   }
   return out
@@ -56,6 +61,7 @@ const tooltip = computed(() => {
   const s = snapshot.value
   if (!s) return ''
   const lines: string[] = [`查询时间: ${s.fetched_at}`]
+  if (s.source) lines.push(`来源: ${s.source}`)
   for (const g of s.groups) {
     for (const b of g.buckets) {
       lines.push(`${g.display_name} · ${b.window === 'weekly' ? '周额度' : '5h窗口'} · 剩余 ${b.remaining == null ? '-' : Math.round(b.remaining * 100) + '%'} · 重置 ${b.reset_time || '-'}`)
@@ -65,11 +71,13 @@ const tooltip = computed(() => {
 })
 
 async function load(force = false) {
+  if (refreshing.value) return
   refreshing.value = true
   try {
     snapshot.value = await getAntigravityQuota(props.accountId, force)
+    failed.value = false
   } catch {
-    // 静默失败：无数据就不渲染
+    failed.value = true
   } finally {
     refreshing.value = false
   }
