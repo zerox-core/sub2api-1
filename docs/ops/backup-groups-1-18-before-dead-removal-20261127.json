@@ -1,0 +1,123 @@
+﻿{
+ "created_at": "2026-11-27T18:00:02.450575+08:00",
+ "purpose": "remove dead accounts (63,28,29) from groups 1 and 18",
+ "account_groups_before": [
+  {
+   "account_id": 5,
+   "group_id": 1,
+   "priority": 1
+  },
+  {
+   "account_id": 5,
+   "group_id": 18,
+   "priority": 3
+  },
+  {
+   "account_id": 11,
+   "group_id": 1,
+   "priority": 2
+  },
+  {
+   "account_id": 11,
+   "group_id": 18,
+   "priority": 3
+  },
+  {
+   "account_id": 17,
+   "group_id": 1,
+   "priority": 2
+  },
+  {
+   "account_id": 17,
+   "group_id": 18,
+   "priority": 3
+  },
+  {
+   "account_id": 27,
+   "group_id": 18,
+   "priority": 1
+  },
+  {
+   "account_id": 28,
+   "group_id": 1,
+   "priority": 1
+  },
+  {
+   "account_id": 28,
+   "group_id": 18,
+   "priority": 2
+  },
+  {
+   "account_id": 29,
+   "group_id": 1,
+   "priority": 1
+  },
+  {
+   "account_id": 29,
+   "group_id": 18,
+   "priority": 2
+  },
+  {
+   "account_id": 31,
+   "group_id": 1,
+   "priority": 2
+  },
+  {
+   "account_id": 31,
+   "group_id": 18,
+   "priority": 3
+  },
+  {
+   "account_id": 63,
+   "group_id": 1,
+   "priority": 1
+  },
+  {
+   "account_id": 63,
+   "group_id": 18,
+   "priority": 2
+  },
+  {
+   "account_id": 64,
+   "group_id": 1,
+   "priority": 1
+  },
+  {
+   "account_id": 64,
+   "group_id": 18,
+   "priority": 2
+  }
+ ],
+ "accounts_before": [
+  {
+   "id": 27,
+   "name": "zyuou-max满血",
+   "schedulable": true,
+   "status": "active"
+  },
+  {
+   "id": 28,
+   "name": "wocnm-claude-cursor",
+   "schedulable": false,
+   "status": "active"
+  },
+  {
+   "id": 29,
+   "name": "wocnm-krio反代",
+   "schedulable": false,
+   "status": "active"
+  },
+  {
+   "id": 63,
+   "name": "zyuou-Claude-cursor",
+   "schedulable": true,
+   "status": "active"
+  },
+  {
+   "id": 64,
+   "name": "zyuou-Claude-krio",
+   "schedulable": false,
+   "status": "active"
+  }
+ ]
+}

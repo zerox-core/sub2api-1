@@ -1,0 +1,133 @@
+﻿{
+  "created_at": "2026-11-27T16:50:02.036473+08:00",
+  "scope": "groups 1 and 18, accounts 27/28/29/63/64",
+  "account_groups": [
+    {
+      "account_id": 5,
+      "group_id": 1,
+      "priority": 1
+    },
+    {
+      "account_id": 5,
+      "group_id": 18,
+      "priority": 3
+    },
+    {
+      "account_id": 11,
+      "group_id": 1,
+      "priority": 2
+    },
+    {
+      "account_id": 11,
+      "group_id": 18,
+      "priority": 3
+    },
+    {
+      "account_id": 17,
+      "group_id": 1,
+      "priority": 2
+    },
+    {
+      "account_id": 17,
+      "group_id": 18,
+      "priority": 3
+    },
+    {
+      "account_id": 27,
+      "group_id": 18,
+      "priority": 1
+    },
+    {
+      "account_id": 28,
+      "group_id": 1,
+      "priority": 1
+    },
+    {
+      "account_id": 28,
+      "group_id": 18,
+      "priority": 2
+    },
+    {
+      "account_id": 29,
+      "group_id": 1,
+      "priority": 1
+    },
+    {
+      "account_id": 29,
+      "group_id": 18,
+      "priority": 2
+    },
+    {
+      "account_id": 31,
+      "group_id": 1,
+      "priority": 2
+    },
+    {
+      "account_id": 31,
+      "group_id": 18,
+      "priority": 3
+    },
+    {
+      "account_id": 63,
+      "group_id": 1,
+      "priority": 1
+    },
+    {
+      "account_id": 63,
+      "group_id": 18,
+      "priority": 2
+    },
+    {
+      "account_id": 64,
+      "group_id": 1,
+      "priority": 1
+    },
+    {
+      "account_id": 64,
+      "group_id": 18,
+      "priority": 2
+    }
+  ],
+  "accounts": [
+    {
+      "id": 27,
+      "name": "zyuou-max满血",
+      "status": "active",
+      "schedulable": true,
+      "temp_unschedulable_until": null,
+      "temp_unschedulable_reason": null
+    },
+    {
+      "id": 28,
+      "name": "wocnm-claude-cursor",
+      "status": "active",
+      "schedulable": true,
+      "temp_unschedulable_until": null,
+      "temp_unschedulable_reason": null
+    },
+    {
+      "id": 29,
+      "name": "wocnm-krio反代",
+      "status": "active",
+      "schedulable": true,
+      "temp_unschedulable_until": null,
+      "temp_unschedulable_reason": null
+    },
+    {
+      "id": 63,
+      "name": "zyuou-Claude-cursor",
+      "status": "active",
+      "schedulable": true,
+      "temp_unschedulable_until": null,
+      "temp_unschedulable_reason": null
+    },
+    {
+      "id": 64,
+      "name": "zyuou-Claude-krio",
+      "status": "active",
+      "schedulable": true,
+      "temp_unschedulable_until": null,
+      "temp_unschedulable_reason": null
+    }
+  ]
+}
