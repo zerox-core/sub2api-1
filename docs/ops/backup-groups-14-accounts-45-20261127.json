@@ -1,0 +1,28 @@
+{
+  "_meta": {
+    "created_at": "2026-11-27",
+    "purpose": "restore points for group 14 allowlist convergence and account 45 slow-node removal",
+    "note_original_153_allowlist": "完整 153 条原始白名单在服务器 /tmp/g14_allow_before_20261127-162550.json",
+    "note_original_45_mapping": "账号 45 原始 mapping 在服务器 /tmp/ag45_map_before_20261127-023446.json",
+    "restore_hint": "恢复后必须执行: sudo docker exec sub2api-redis redis-cli PUBLISH channel_cache_updated refresh"
+  },
+  "group_14": {
+    "model_allowlist": {
+      "models": [
+        "auto::rr",
+        "auto",
+        "copilot",
+        "copilot::rr",
+        "aistudio",
+        "aistudio::rr"
+      ],
+      "enabled": true
+    }
+  },
+  "account_45": {
+    "model_mapping": {
+      "copilot": "gpt-4o-2024-11-20",
+      "gpt-4o-merged": "gpt-4o-2024-11-20"
+    }
+  }
+}
