@@ -213,6 +213,9 @@ issues/
 backend/_recon/
 # 本地隔离区（归档待删的临时文件/半成品，不入库）
 /_quarantine/
+# 前端未引用的旧版品牌资源（index.html 只用 logo.svg）
+/frontend/public/favicon.ico
+/frontend/public/logo.png
 
 !docs/requirements/
 !docs/requirements/*.md
