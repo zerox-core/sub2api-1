@@ -398,3 +398,127 @@ func TestGroupModelAllowlist_AllowsSentinelBaseName(t *testing.T) {
 	require.True(t, custom.Allows("smart"))
 	require.False(t, custom.Allows("auto"))
 }
+
+// ---------------------------------------------------------------------------
+// 账号级 auto 排除表（credentials.auto_exclude_models）
+// ---------------------------------------------------------------------------
+
+// accountWithMappingAndExcludes 构造一个同时声明映射与 auto 排除表的账号。
+func accountWithMappingAndExcludes(excludes []string, pairs ...string) Account {
+	account := accountWithMapping(pairs...)
+	account.Credentials["auto_exclude_models"] = excludes
+	return account
+}
+
+func TestAccountGetAutoExcludeModels(t *testing.T) {
+	cases := []struct {
+		name  string
+		creds map[string]any
+		want  int
+	}{
+		{name: "nil credentials", creds: nil, want: 0},
+		{name: "missing key", creds: map[string]any{}, want: 0},
+		{name: "empty slice", creds: map[string]any{"auto_exclude_models": []string{}}, want: 0},
+		{name: "string slice", creds: map[string]any{"auto_exclude_models": []string{"kimi-k3"}}, want: 1},
+		{name: "any slice from jsonb", creds: map[string]any{"auto_exclude_models": []any{"Kimi-K3", " hy4 "}}, want: 2},
+		{name: "wrong type ignored", creds: map[string]any{"auto_exclude_models": "kimi-k3"}, want: 0},
+		{name: "blank entries dropped", creds: map[string]any{"auto_exclude_models": []any{"  ", ""}}, want: 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			account := Account{Credentials: tc.creds}
+			require.Len(t, account.GetAutoExcludeModels(), tc.want)
+		})
+	}
+
+	// 大小写与空格都不敏感，命中判定与集合内容一致。
+	account := Account{Credentials: map[string]any{
+		"auto_exclude_models": []any{"Kimi-K3.1-Pro", " hy3 "},
+	}}
+	require.True(t, account.IsAutoPoolExcluded("kimi-k3.1-pro"))
+	require.True(t, account.IsAutoPoolExcluded("  KIMI-K3.1-PRO "))
+	require.True(t, account.IsAutoPoolExcluded("hy3"))
+	require.False(t, account.IsAutoPoolExcluded("kimi-k3"), "前缀相同的其它模型不得误伤")
+	require.False(t, account.IsAutoPoolExcluded("hy4"))
+
+	// nil 账号与空配置必须安全且不排除任何模型。
+	var nilAccount *Account
+	require.False(t, nilAccount.IsAutoPoolExcluded("kimi-k3"))
+	require.False(t, (&Account{}).IsAutoPoolExcluded("kimi-k3"))
+}
+
+func TestBuildPool_ExcludesAccountOptOutModels(t *testing.T) {
+	group := autoGroup(14, AutoRoundRobinSentinel, "hy4-flash", "kimi-k3", "glm-5.3")
+	account := accountWithMappingAndExcludes(
+		[]string{"kimi-k3"},
+		"hy4-flash", "hy4-flash",
+		"kimi-k3", "kimi-k3",
+		"glm-5.3", "glm-5.3",
+	)
+
+	pool, scoped := buildPool(group, []Account{account}, AutoSpec{Model: "auto", Strategy: AutoStrategyRoundRobin}, map[string]string{"auto": "auto"})
+	require.False(t, scoped)
+	require.Equal(t, []string{"glm-5.3", "hy4-flash"}, pool, "被排除的模型不得进入 auto 池")
+
+	// 但账号仍然声明该模型 —— 点名调用依旧可路由到它。
+	require.True(t, account.IsModelSupported("kimi-k3"), "排除只作用于 auto 池，不影响点名调用")
+}
+
+func TestBuildPool_OtherAccountCanStillSupplyExcludedModel(t *testing.T) {
+	// A 账号把 kimi-k3 排除出 auto，B 账号没排除：模型仍须留在池里，
+	// 否则 auto 会因为一个账号的偏好丢掉全组共有的能力。
+	group := autoGroup(14, AutoRoundRobinSentinel, "kimi-k3", "glm-5.3")
+	accountA := accountWithMappingAndExcludes([]string{"kimi-k3"}, "kimi-k3", "kimi-k3", "glm-5.3", "glm-5.3")
+	accountB := accountWithMapping("kimi-k3", "kimi-k3")
+
+	pool, _ := buildPool(group, []Account{accountA, accountB}, AutoSpec{Model: "auto", Strategy: AutoStrategyRoundRobin}, map[string]string{"auto": "auto"})
+	require.Equal(t, []string{"glm-5.3", "kimi-k3"}, pool)
+}
+
+func TestBuildPool_ScopedSubPoolHonoursExcludes(t *testing.T) {
+	// 圈定池（账号声明了基名 gm）同样要尊重排除表。
+	group := autoGroup(14, "gm::rr", "gm", "hy4-flash", "kimi-k3")
+	account := accountWithMappingAndExcludes(
+		[]string{"kimi-k3"},
+		"gm", "hy4-flash",
+		"hy4-flash", "hy4-flash",
+		"kimi-k3", "kimi-k3",
+	)
+
+	pool, scoped := buildPool(group, []Account{account}, AutoSpec{Model: "gm", Strategy: AutoStrategyRoundRobin}, map[string]string{"gm": "gm"})
+	require.True(t, scoped)
+	require.Equal(t, []string{"hy4-flash"}, pool, "圈定池同样要剔除被排除的模型")
+}
+
+func TestAutoRouter_ResolveNeverPicksExcludedModel(t *testing.T) {
+	gid := int64(14)
+	group := autoGroup(gid, AutoRoundRobinSentinel, "hy4-flash", "kimi-k3")
+	account := accountWithMappingAndExcludes(
+		[]string{"kimi-k3"},
+		"hy4-flash", "hy4-flash",
+		"kimi-k3", "kimi-k3",
+	)
+	router, _, _ := newAutoRouterForTest(t, group, []Account{account}, newMiniRedis(t))
+
+	// 池里只剩一个模型，连续解析必须稳定返回它。
+	for i := 0; i < 8; i++ {
+		model, ok := router.Resolve(context.Background(), gid, "auto")
+		require.True(t, ok)
+		require.Equal(t, "hy4-flash", model)
+	}
+}
+
+func TestAutoRouter_ExcludesTriggerPoolCacheRefresh(t *testing.T) {
+	// 排除表变更后（账号对象重建），缓存 30s 内不会自动生效；这里验证的是
+	// 新账号快照下池子立即正确 —— 即 buildPool 完全由账号状态推导，无隐藏全局态。
+	gid := int64(14)
+	group := autoGroup(gid, AutoRoundRobinSentinel, "hy4-flash", "kimi-k3")
+
+	withExclude := accountWithMappingAndExcludes([]string{"kimi-k3"}, "hy4-flash", "hy4-flash", "kimi-k3", "kimi-k3")
+	without := accountWithMapping("hy4-flash", "hy4-flash", "kimi-k3", "kimi-k3")
+
+	poolA, _ := buildPool(group, []Account{withExclude}, AutoSpec{Model: "auto"}, map[string]string{"auto": "auto"})
+	poolB, _ := buildPool(group, []Account{without}, AutoSpec{Model: "auto"}, map[string]string{"auto": "auto"})
+	require.Equal(t, []string{"hy4-flash"}, poolA)
+	require.Equal(t, []string{"hy4-flash", "kimi-k3"}, poolB)
+}
