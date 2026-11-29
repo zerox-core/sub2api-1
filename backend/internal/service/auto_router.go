@@ -332,6 +332,7 @@ func buildPool(group *Group, accounts []Account, spec AutoSpec, bases map[string
 	unrestricted := false
 	for i := range source {
 		mapping := source[i].GetModelMapping()
+		excluded := source[i].GetAutoExcludeModels()
 		if len(mapping) == 0 {
 			// 空映射（或 passthrough 账号）表示「白名单内的模型都可用」，
 			// 此时白名单本身就是能力声明 —— 与 GetGroupModelsListCandidates 的
@@ -348,9 +349,18 @@ func buildPool(group *Group, accounts []Account, spec AutoSpec, bases map[string
 				continue
 			}
 			key := strings.ToLower(name)
-			if _, exists := raw[key]; !exists {
-				raw[key] = name
+			// 后出现的同名字模型不会覆盖先出现的；但被 A 账号排除的模型，
+			// 若 B 账号也声明了它且未排除，仍应留在池里 —— 因此跳过判定放在
+			// 「是否已存在」之前，让 B 有机会补进来。
+			if _, exists := raw[key]; exists {
+				continue
 			}
+			// 账号自己声明「不进 auto」的模型在这里就剔掉：它仍在 model_mapping
+			// 里，客户端点名仍然可以路由到本账号，只是不会被 auto 抽中。
+			if _, skip := excluded[key]; skip {
+				continue
+			}
+			raw[key] = name
 		}
 	}
 	if unrestricted {

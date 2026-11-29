@@ -1130,6 +1130,69 @@ func (a *Account) IsCustomErrorCodesEnabled() bool {
 	return false
 }
 
+// GetAutoExcludeModels 返回该账号在「分组级 auto 轮询池」中要排除的模型名
+// （小写，已去重）。这些模型仍然保留在 model_mapping 里，客户端可以点名调用，
+// 只是不会被 auto 随机抽中。
+//
+// 动机：auto 池是按「映射键 ∩ 白名单」严格等权轮询的，池里每个模型命中概率
+// 完全相同。一条上游若同时挂了便宜的 flash 和昂贵的旗舰（价格可差 50 倍），
+// auto 会把用户流量按 1:1 分给两者。运营者需要「点名可用、auto 不许抽」的
+// 中间态，而白名单做不到——能点名就必然进池。
+//
+// 配置形态（credentials.auto_exclude_models）：
+//
+//	"auto_exclude_models": ["kimi-k3.1-pro", "kimi-k3.1-pro-highspeed"]
+//
+// 缺省或空数组表示不排除，行为与改动前完全一致。
+func (a *Account) GetAutoExcludeModels() map[string]struct{} {
+	if a == nil || a.Credentials == nil {
+		return nil
+	}
+	raw, ok := a.Credentials["auto_exclude_models"]
+	if !ok {
+		return nil
+	}
+	var values []string
+	switch v := raw.(type) {
+	case []string:
+		values = v
+	case []any:
+		values = make([]string, 0, len(v))
+		for _, item := range v {
+			if s, ok := item.(string); ok {
+				values = append(values, s)
+			}
+		}
+	default:
+		return nil
+	}
+	if len(values) == 0 {
+		return nil
+	}
+	out := make(map[string]struct{}, len(values))
+	for _, value := range values {
+		name := strings.ToLower(strings.TrimSpace(value))
+		if name == "" {
+			continue
+		}
+		out[name] = struct{}{}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// IsAutoPoolExcluded 报告某个模型是否被该账号排除在 auto 轮询池之外。
+func (a *Account) IsAutoPoolExcluded(model string) bool {
+	excluded := a.GetAutoExcludeModels()
+	if len(excluded) == 0 {
+		return false
+	}
+	_, ok := excluded[strings.ToLower(strings.TrimSpace(model))]
+	return ok
+}
+
 // IsPoolMode 检查 API Key 账号是否启用池模式。
 // 池模式下，上游错误不标记本地账号状态，而是在同一账号上重试。
 func (a *Account) IsPoolMode() bool {
