@@ -561,6 +561,19 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		}
 		if currentClientPromptCacheKey, ok := decoded["prompt_cache_key"].(string); ok {
 			clientPromptCacheKey = currentClientPromptCacheKey
+		} else if !isCompactRequest && !compatMessagesBridge && !responsesLite &&
+			wsDecision.Transport == OpenAIUpstreamTransportHTTPSSE {
+			if _, exists := decoded["prompt_cache_key"]; !exists {
+				if sid := explicitOpenAIHeaderSessionID(c); sid != "" {
+					clientPromptCacheKey = sid
+					if codexAccountIdentityNamespace(codexAccountIdentitySource(c, account)) == "" {
+						decoded["prompt_cache_key"] = isolateOpenAISessionID(getAPIKeyIDFromContext(c), sid)
+					} else {
+						decoded["prompt_cache_key"] = sid
+					}
+					markDecodedModified()
+				}
+			}
 		}
 		// Account namespace is orthogonal to fingerprint convergence: preserve
 		// each client's identity cardinality, but never reuse it across OAuth

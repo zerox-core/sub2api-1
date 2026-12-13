@@ -27,6 +27,20 @@ func shouldAutoInjectPromptCacheKeyForCompat(model string) bool {
 	normalized := strings.TrimSpace(strings.ToLower(normalizeCodexModel(trimmed)))
 	return strings.HasPrefix(normalized, "gpt-5") || strings.Contains(normalized, "codex")
 }
+
+func shouldAutoInjectPromptCacheKeyForChatCompletions(model string) bool {
+	if shouldAutoInjectPromptCacheKeyForCompat(model) {
+		return true
+	}
+	canonical := canonicalizeOpenAIModelAliasSpelling(strings.TrimSpace(strings.ToLower(model)))
+	switch canonical {
+	case "gpt-6.2", "gpt-6.2-sol", "gpt-6.2-astra",
+		"gpt-6.3", "gpt-6.3-astra":
+		return true
+	default:
+		return false
+	}
+}
 func deriveCompatPromptCacheKey(req *apicompat.ChatCompletionsRequest, mappedModel string) string {
 	if req == nil {
 		return ""
