@@ -85,3 +85,37 @@ func (h *RewardCardHandler) Revoke(c *gin.Context) {
 	}
 	response.Success(c, gin.H{"ok": true})
 }
+
+func (h *RewardCardHandler) PickerUsers(c *gin.Context) {
+	page, size := response.ParsePagination(c)
+	if page-1 > math.MaxInt/size {
+		response.BadRequest(c, "Invalid page")
+		return
+	}
+	items, total, err := h.cards.ListPickerUsers(
+		c.Request.Context(),
+		c.Query("search"),
+		c.Query("sort"),
+		c.Query("order"),
+		size,
+		(page-1)*size,
+	)
+	if response.ErrorFrom(c, err) {
+		return
+	}
+	response.Success(c, gin.H{"items": items, "total": total})
+}
+
+func (h *RewardCardHandler) PickerModels(c *gin.Context) {
+	limit := 200
+	if raw := strings.TrimSpace(c.Query("limit")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			limit = n
+		}
+	}
+	items, err := h.cards.ListPickerModels(c.Request.Context(), c.Query("search"), limit)
+	if response.ErrorFrom(c, err) {
+		return
+	}
+	response.Success(c, gin.H{"items": items})
+}

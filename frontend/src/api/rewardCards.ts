@@ -66,6 +66,39 @@ export interface AdminRewardCardQuery {
   page_size?: number
 }
 
+export type RewardCardPickerUserSort = 'recent_cost' | 'total_cost' | 'id'
+
+export interface RewardCardPickerUser {
+  id: number
+  username: string
+  email: string
+  notes: string
+  status: string
+  balance: number
+  recent_cost: number
+  recent_tokens: number
+  total_cost: number
+  total_tokens: number
+  last_used_at?: string | null
+}
+
+export interface RewardCardPickerModel {
+  model: string
+  recent_requests: number
+  total_requests: number
+  recent_tokens: number
+  total_tokens: number
+  last_used_at?: string | null
+}
+
+export interface PickerUsersQuery {
+  search?: string
+  sort?: RewardCardPickerUserSort
+  order?: 'asc' | 'desc'
+  page?: number
+  page_size?: number
+}
+
 export async function list() {
   const { data } = await apiClient.get<{ cards: ModelTokenCard[] }>('/reward-cards')
   return data
@@ -102,5 +135,30 @@ export async function revoke(id: number) {
   return data
 }
 
-export const rewardCardsAPI = { list, claim, ledgers, adminList, grant, revoke }
+export async function pickerUsers(query: PickerUsersQuery = {}) {
+  const { data } = await apiClient.get<{ items: RewardCardPickerUser[]; total: number }>(
+    '/admin/reward-cards/picker-users',
+    { params: { page: 1, page_size: 12, sort: 'recent_cost', order: 'desc', ...query } }
+  )
+  return data
+}
+
+export async function pickerModels(search = '', limit = 200) {
+  const { data } = await apiClient.get<{ items: RewardCardPickerModel[] }>(
+    '/admin/reward-cards/picker-models',
+    { params: { search: search || undefined, limit } }
+  )
+  return data
+}
+
+export const rewardCardsAPI = {
+  list,
+  claim,
+  ledgers,
+  adminList,
+  grant,
+  revoke,
+  pickerUsers,
+  pickerModels
+}
 export default rewardCardsAPI

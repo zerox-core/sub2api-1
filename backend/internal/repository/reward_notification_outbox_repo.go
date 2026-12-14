@@ -21,6 +21,140 @@ func (r *modelTokenCardRepository) CountCardLedgers(ctx context.Context, cardID,
 	return total, err
 }
 
+func (r *modelTokenCardRepository) ListPickerUsers(ctx context.Context, search, sortBy, order string, limit, offset int) ([]service.RewardCardPickerUser, int64, error) {
+	pattern := ""
+	if search != "" {
+		pattern = "%" + search + "%"
+	}
+	var total int64
+	err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users u
+ WHERE u.deleted_at IS NULL
+ AND ($1 = '' OR CAST(u.id AS TEXT) ILIKE $1 OR COALESCE(u.email,'') ILIKE $1 OR COALESCE(u.username,'') ILIKE $1 OR COALESCE(u.notes,'') ILIKE $1)`,
+		pattern).Scan(&total)
+	if err != nil {
+		return nil, 0, err
+	}
+	if total == 0 {
+		return []service.RewardCardPickerUser{}, 0, nil
+	}
+
+	dir := "DESC"
+	if order == "asc" {
+		dir = "ASC"
+	}
+	orderClause := "COALESCE(agg.recent_cost, 0) " + dir + ", COALESCE(agg.recent_tokens, 0) " + dir + ", u.id ASC"
+	switch sortBy {
+	case "total_cost":
+		orderClause = "COALESCE(agg.total_cost, 0) " + dir + ", COALESCE(agg.total_tokens, 0) " + dir + ", u.id ASC"
+	case "id":
+		orderClause = "u.id " + dir
+	}
+
+	query := `WITH usage_agg AS (
+	SELECT
+		user_id,
+		COALESCE(SUM(CASE WHEN created_at >= NOW() - INTERVAL '7 days' THEN COALESCE(gross_actual_cost, actual_cost, 0) ELSE 0 END), 0)::double precision AS recent_cost,
+		COALESCE(SUM(CASE WHEN created_at >= NOW() - INTERVAL '7 days' THEN COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0) + COALESCE(cache_creation_tokens, 0) + COALESCE(cache_read_tokens, 0) ELSE 0 END), 0)::bigint AS recent_tokens,
+		COALESCE(SUM(COALESCE(gross_actual_cost, actual_cost, 0)), 0)::double precision AS total_cost,
+		COALESCE(SUM(COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0) + COALESCE(cache_creation_tokens, 0) + COALESCE(cache_read_tokens, 0)), 0)::bigint AS total_tokens,
+		MAX(created_at) AS last_used_at
+	FROM usage_logs
+	GROUP BY user_id
+)
+SELECT
+	u.id,
+	COALESCE(u.username, ''),
+	COALESCE(u.email, ''),
+	COALESCE(u.notes, ''),
+	COALESCE(u.status, ''),
+	COALESCE(u.balance, 0)::double precision,
+	COALESCE(agg.recent_cost, 0)::double precision,
+	COALESCE(agg.recent_tokens, 0)::bigint,
+	COALESCE(agg.total_cost, 0)::double precision,
+	COALESCE(agg.total_tokens, 0)::bigint,
+	agg.last_used_at
+FROM users u
+LEFT JOIN usage_agg agg ON agg.user_id = u.id
+WHERE u.deleted_at IS NULL
+  AND ($1 = '' OR CAST(u.id AS TEXT) ILIKE $1 OR COALESCE(u.email,'') ILIKE $1 OR COALESCE(u.username,'') ILIKE $1 OR COALESCE(u.notes,'') ILIKE $1)
+ORDER BY ` + orderClause + `
+LIMIT $2 OFFSET $3`
+
+	rows, err := r.db.QueryContext(ctx, query, pattern, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items := make([]service.RewardCardPickerUser, 0, limit)
+	for rows.Next() {
+		var u service.RewardCardPickerUser
+		var lastUsed sql.NullTime
+		if err := rows.Scan(
+			&u.ID, &u.Username, &u.Email, &u.Notes, &u.Status, &u.Balance,
+			&u.RecentCost, &u.RecentTokens, &u.TotalCost, &u.TotalTokens, &lastUsed,
+		); err != nil {
+			return nil, 0, err
+		}
+		if lastUsed.Valid {
+			t := lastUsed.Time
+			u.LastUsedAt = &t
+		}
+		items = append(items, u)
+	}
+	return items, total, rows.Err()
+}
+
+func (r *modelTokenCardRepository) ListPickerModels(ctx context.Context, search string, limit int) ([]service.RewardCardPickerModel, error) {
+	pattern := ""
+	if search != "" {
+		pattern = "%" + search + "%"
+	}
+	query := `SELECT
+	m.model_name,
+	COALESCE(SUM(CASE WHEN m.created_at >= NOW() - INTERVAL '30 days' THEN 1 ELSE 0 END), 0)::bigint AS recent_requests,
+	COUNT(*)::bigint AS total_requests,
+	COALESCE(SUM(CASE WHEN m.created_at >= NOW() - INTERVAL '30 days' THEN m.tokens ELSE 0 END), 0)::bigint AS recent_tokens,
+	COALESCE(SUM(m.tokens), 0)::bigint AS total_tokens,
+	MAX(m.created_at) AS last_used_at
+FROM (
+	SELECT
+		COALESCE(NULLIF(effective_billing_model, ''), model) AS model_name,
+		created_at,
+		(COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0) + COALESCE(cache_creation_tokens, 0) + COALESCE(cache_read_tokens, 0))::bigint AS tokens
+	FROM usage_logs
+	WHERE COALESCE(NULLIF(effective_billing_model, ''), model) <> ''
+) m
+WHERE ($1 = '' OR m.model_name ILIKE $1)
+GROUP BY m.model_name
+ORDER BY recent_tokens DESC, total_tokens DESC, m.model_name ASC
+LIMIT $2`
+
+	rows, err := r.db.QueryContext(ctx, query, pattern, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := make([]service.RewardCardPickerModel, 0)
+	for rows.Next() {
+		var m service.RewardCardPickerModel
+		var lastUsed sql.NullTime
+		if err := rows.Scan(
+			&m.Model, &m.RecentRequests, &m.TotalRequests,
+			&m.RecentTokens, &m.TotalTokens, &lastUsed,
+		); err != nil {
+			return nil, err
+		}
+		if lastUsed.Valid {
+			t := lastUsed.Time
+			m.LastUsedAt = &t
+		}
+		items = append(items, m)
+	}
+	return items, rows.Err()
+}
+
 func (r *modelTokenCardRepository) GrantWithNotifications(ctx context.Context, input *service.ModelTokenCard, notifyInApp bool, policy string) (*service.ModelTokenCard, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {

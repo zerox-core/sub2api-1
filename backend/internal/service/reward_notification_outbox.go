@@ -33,11 +33,38 @@ func RewardCardRecipients(user *User, policy string) []string {
 	return recipients
 }
 
+// RewardCardPickerUser summarizes a user for admin reward card selection.
+type RewardCardPickerUser struct {
+	ID           int64      `json:"id"`
+	Username     string     `json:"username"`
+	Email        string     `json:"email"`
+	Notes        string     `json:"notes"`
+	Status       string     `json:"status"`
+	Balance      float64    `json:"balance"`
+	RecentCost   float64    `json:"recent_cost"`
+	RecentTokens int64      `json:"recent_tokens"`
+	TotalCost    float64    `json:"total_cost"`
+	TotalTokens  int64      `json:"total_tokens"`
+	LastUsedAt   *time.Time `json:"last_used_at,omitempty"`
+}
+
+// RewardCardPickerModel summarizes a model for admin reward card selection.
+type RewardCardPickerModel struct {
+	Model          string     `json:"model"`
+	RecentRequests int64      `json:"recent_requests"`
+	TotalRequests  int64      `json:"total_requests"`
+	RecentTokens   int64      `json:"recent_tokens"`
+	TotalTokens    int64      `json:"total_tokens"`
+	LastUsedAt     *time.Time `json:"last_used_at,omitempty"`
+}
+
 // RewardCardRepository extends the billing repository with operations used by the panel.
 type RewardCardRepository interface {
 	ModelTokenCardRepository
 	GrantWithNotifications(ctx context.Context, card *ModelTokenCard, notifyInApp bool, emailPolicy string) (*ModelTokenCard, error)
 	CountCardLedgers(ctx context.Context, cardID, userID int64) (int64, error)
+	ListPickerUsers(ctx context.Context, search, sortBy, order string, limit, offset int) ([]RewardCardPickerUser, int64, error)
+	ListPickerModels(ctx context.Context, search string, limit int) ([]RewardCardPickerModel, error)
 }
 
 type RewardCardService struct {
@@ -81,6 +108,49 @@ func (s *RewardCardService) Ledgers(ctx context.Context, cardID, userID int64, l
 	}
 	total, err := s.rewards.CountCardLedgers(ctx, cardID, userID)
 	return items, total, err
+}
+
+func (s *RewardCardService) ListPickerUsers(ctx context.Context, search, sortBy, order string, limit, offset int) ([]RewardCardPickerUser, int64, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	if limit > 100 {
+		limit = 100
+	}
+	if offset < 0 {
+		return nil, 0, ErrModelTokenCardInvalid
+	}
+	switch strings.TrimSpace(sortBy) {
+	case "", "recent_cost":
+		sortBy = "recent_cost"
+	case "total_cost", "id":
+		sortBy = strings.TrimSpace(sortBy)
+	default:
+		return nil, 0, ErrModelTokenCardInvalid
+	}
+	switch strings.ToLower(strings.TrimSpace(order)) {
+	case "":
+		if sortBy == "id" {
+			order = "asc"
+		} else {
+			order = "desc"
+		}
+	case "asc", "desc":
+		order = strings.ToLower(strings.TrimSpace(order))
+	default:
+		return nil, 0, ErrModelTokenCardInvalid
+	}
+	return s.rewards.ListPickerUsers(ctx, strings.TrimSpace(search), sortBy, order, limit, offset)
+}
+
+func (s *RewardCardService) ListPickerModels(ctx context.Context, search string, limit int) ([]RewardCardPickerModel, error) {
+	if limit <= 0 {
+		limit = 200
+	}
+	if limit > 500 {
+		limit = 500
+	}
+	return s.rewards.ListPickerModels(ctx, strings.TrimSpace(search), limit)
 }
 
 type RewardNotificationJob struct {
