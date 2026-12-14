@@ -109,7 +109,7 @@ func (h *GatewayHandler) SystemOne(c *gin.Context) {
 		return
 	}
 	// 余额模式在途预留：防止并发请求在预检时看到同一份余额而集体透支。
-	inflightRelease, err := reserveInflightBalance(c, h.billingCacheService, h.gatewayService, apiKey, subscription, tokenInflightEstimate(model, body))
+	inflightRelease, err := reserveInflightBalance(c, h.billingCacheService, h.gatewayService, apiKey, subscription, tokenInflightEstimate(model, body), rewardRoute{mapping: channelMapping, requested: model})
 	if err != nil {
 		reqLog.Info("systemone.inflight_reservation_rejected", zap.Error(err))
 		status, code, message, retryAfter := billingErrorDetails(err)
@@ -193,6 +193,17 @@ func (h *GatewayHandler) SystemOne(c *gin.Context) {
 		}
 		account = latest
 		accountRelease = wrapReleaseOnDone(c.Request.Context(), accountRelease)
+		if err := reserveRewardAttempt(c, account, apiKey, subscription); err != nil {
+			if accountRelease != nil {
+				accountRelease()
+			}
+			status, code, message, retryAfter := billingErrorDetails(err)
+			if retryAfter > 0 {
+				c.Header("Retry-After", strconv.Itoa(retryAfter))
+			}
+			h.errorResponse(c, status, code, message)
+			return
+		}
 		setOpsSelectedAccount(c, account.ID, account.Platform)
 		service.SetOpsUpstreamModel(c, model)
 

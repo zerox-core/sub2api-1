@@ -35,6 +35,80 @@ func tokenInflightEstimate(model string, body []byte) service.InflightEstimateRe
 
 func inflightNoop() {}
 
+type rewardModelResolver interface {
+	ResolveChannelMappingAndRestrict(context.Context, *int64, string) (service.ChannelMappingResult, bool)
+	RewardBillingModel(context.Context, *service.APIKey, *service.Account, service.ChannelUsageFields, string, string) string
+}
+
+type rewardRoute struct {
+	mapping             service.ChannelMappingResult
+	requested, dispatch string
+}
+
+// HTTP admission is split because the account-level mapping is unavailable
+// until scheduling completes. Each failover replaces the preceding attempt.
+type rewardAttempt struct {
+	billing   *service.BillingCacheService
+	estimator inflightReservationEstimator
+	key       *service.APIKey
+	sub       *service.UserSubscription
+	req       service.InflightEstimateRequest
+	route     rewardRoute
+	done      func()
+}
+
+const rewardAttemptKey = "gateway.model_token_card_attempt"
+
+func reserveRewardAttempt(c *gin.Context, account *service.Account, key *service.APIKey, sub *service.UserSubscription) error {
+	value, ok := c.Get(rewardAttemptKey)
+	if !ok {
+		return nil
+	}
+	a := value.(*rewardAttempt)
+	a.done()
+	a.done = inflightNoop
+	if key == nil {
+		key, sub = a.key, a.sub
+	}
+	ctx := c.Request.Context()
+	resolver := a.estimator.(rewardModelResolver)
+	forward := a.req.Model
+	if a.route.mapping.Mapped {
+		forward = a.route.mapping.MappedModel
+	}
+	fields := clientRequestedUsageFields(c, a.route.mapping, a.route.requested, "")
+	model := resolver.RewardBillingModel(ctx, key, account, fields, forward, a.route.dispatch)
+	platform := service.QuotaPlatform(ctx, key)
+	if platform == "" {
+		platform = account.Platform
+	}
+	hold, covered, err := service.ReserveModelTokenCard(ctx, key, model, platform, a.req)
+	if err != nil {
+		return err
+	}
+	// Mask any prior attempt even when no card matches this account.
+	ctx = hold.WithContext(ctx)
+	release := inflightNoop
+	if !covered {
+		ctx, release, err = reserveInflightBalanceCtx(ctx, a.billing, a.estimator, key, sub, a.req)
+		if err != nil {
+			hold.HandlerDone()
+			return err
+		}
+	}
+	c.Request = c.Request.WithContext(ctx)
+	a.done = func() { release(); hold.HandlerDone() }
+	return nil
+}
+
+func hasPartialRewardUsage(c *gin.Context, result *service.ForwardResult) bool {
+	if result == nil || service.ModelTokenCardHoldFromContext(c.Request.Context()) == nil {
+		return false
+	}
+	u := result.Usage
+	return u.InputTokens > 0 || u.OutputTokens > 0 || u.CacheReadInputTokens > 0 || u.CacheCreationInputTokens > 0
+}
+
 // reserveInflightBalance 在 CheckBillingEligibility 之后为余额模式请求登记在途预留。
 //
 // 成功时把预留句柄挂到 c.Request 的 context 上：之后通过 submit*UsageRecordTask 提交的
@@ -49,9 +123,27 @@ func reserveInflightBalance(
 	apiKey *service.APIKey,
 	subscription *service.UserSubscription,
 	req service.InflightEstimateRequest,
+	routes ...rewardRoute,
 ) (func(), error) {
 	if c == nil || c.Request == nil {
 		return inflightNoop, nil
+	}
+	if apiKey != nil && apiKey.User != nil && service.HasPotentialModelTokenCard(c.Request.Context(), apiKey.User.ID) {
+		resolver, ok := estimator.(rewardModelResolver)
+		if !ok || req.Kind != service.InflightEstimateToken || req.SearchCalls > 0 {
+			return inflightNoop, service.ErrInsufficientBalance
+		}
+		var route rewardRoute
+		if len(routes) > 0 {
+			route = routes[0]
+		} else {
+			// Native Chat Completions uses this common entry point.
+			route.requested = req.Model
+			route.mapping, _ = resolver.ResolveChannelMappingAndRestrict(c.Request.Context(), apiKey.GroupID, req.Model)
+		}
+		attempt := &rewardAttempt{billing: billing, estimator: estimator, key: apiKey, sub: subscription, req: req, route: route, done: inflightNoop}
+		c.Set(rewardAttemptKey, attempt)
+		return func() { attempt.done() }, nil
 	}
 	ctx, done, err := reserveInflightBalanceCtx(c.Request.Context(), billing, estimator, apiKey, subscription, req)
 	if err != nil {

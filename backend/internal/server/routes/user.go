@@ -119,6 +119,16 @@ func RegisterUserRoutes(
 			announcements.POST("/:id/read", h.Announcement.MarkRead)
 		}
 
+		cards := authenticated.Group("/reward-cards")
+		cards.GET("", h.RewardCard.List)
+		cards.POST("/:id/claim", h.RewardCard.Claim)
+		cards.GET("/:id/ledgers", h.RewardCard.Ledgers)
+
+		notifications := authenticated.Group("/user-notifications")
+		notifications.GET("", h.UserNotification.List)
+		notifications.POST("/:id/read", h.UserNotification.MarkRead)
+		notifications.POST("/read-all", h.UserNotification.MarkAllRead)
+
 		// 卡密兑换
 		redeem := authenticated.Group("/redeem")
 		{

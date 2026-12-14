@@ -1,0 +1,140 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"math"
+	"time"
+
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+)
+
+const (
+	RewardUnitsPerToken          = 10
+	RewardUnitsPerCacheReadToken = 1
+
+	ModelTokenCardStatusPendingClaim = "pending_claim"
+	ModelTokenCardStatusActive       = "active"
+	ModelTokenCardStatusExhausted    = "exhausted"
+	ModelTokenCardStatusExpired      = "expired"
+	ModelTokenCardStatusRevoked      = "revoked"
+)
+
+var (
+	ErrModelTokenCardInvalid            = infraerrors.BadRequest("MODEL_TOKEN_CARD_INVALID", "invalid reward card")
+	ErrModelTokenCardInvalidStatus      = infraerrors.BadRequest("MODEL_TOKEN_CARD_INVALID_STATUS", "invalid reward card status")
+	ErrModelTokenCardNotFound           = infraerrors.NotFound("MODEL_TOKEN_CARD_NOT_FOUND", "reward card not found")
+	ErrModelTokenCardNotClaimable       = infraerrors.Conflict("MODEL_TOKEN_CARD_NOT_CLAIMABLE", "reward card cannot be claimed")
+	ErrModelTokenCardGrantConflict      = infraerrors.Conflict("MODEL_TOKEN_CARD_GRANT_CONFLICT", "grant operation already used for another card")
+	ErrModelTokenCardInvalidReservation = infraerrors.BadRequest("MODEL_TOKEN_CARD_INVALID_RESERVATION", "invalid reward card reservation")
+)
+
+// ComputeTokenUnits ignores negative counters and saturates on overflow so an
+// invalid estimate cannot cancel valid charges or wrap into a small hold.
+func ComputeTokenUnits(inputTokens, outputTokens, cacheCreateTokens, cacheReadTokens int64) int64 {
+	var units int64
+	if cacheReadTokens > 0 {
+		units = cacheReadTokens * RewardUnitsPerCacheReadToken
+	}
+	for _, tokens := range [...]int64{inputTokens, outputTokens, cacheCreateTokens} {
+		if tokens <= 0 {
+			continue
+		}
+		if tokens > (math.MaxInt64-units)/RewardUnitsPerToken {
+			return math.MaxInt64
+		}
+		units += tokens * RewardUnitsPerToken
+	}
+	return units
+}
+
+type ModelTokenCard struct {
+	ID                  int64      `json:"id"`
+	UserID              int64      `json:"user_id"`
+	Title               string     `json:"title"`
+	Theme               string     `json:"theme"`
+	Source              string     `json:"source"`
+	GrantOperationID    string     `json:"grant_operation_id,omitempty"`
+	ModelPatterns       []string   `json:"model_patterns"`
+	Platforms           []string   `json:"platforms"`
+	TotalUnits          int64      `json:"total_units"`
+	UsedUnits           int64      `json:"used_units"`
+	ReservedUnits       int64      `json:"reserved_units"`
+	Priority            int        `json:"priority"`
+	Status              string     `json:"status"`
+	WeightPolicyVersion int        `json:"weight_policy_version"`
+	StartsAt            *time.Time `json:"starts_at"`
+	ExpiresAt           *time.Time `json:"expires_at"`
+	ClaimedAt           *time.Time `json:"claimed_at"`
+	RevokedAt           *time.Time `json:"revoked_at"`
+	CreatedBy           *int64     `json:"created_by,omitempty"`
+	CreatedAt           time.Time  `json:"created_at"`
+	UpdatedAt           time.Time  `json:"updated_at"`
+}
+
+func (c *ModelTokenCard) RemainingUnits() int64 {
+	if c == nil || c.UsedUnits >= c.TotalUnits || c.ReservedUnits >= c.TotalUnits-c.UsedUnits {
+		return 0
+	}
+	return c.TotalUnits - c.UsedUnits - c.ReservedUnits
+}
+
+// RemainingTokens is for display only. A fraction can still pay for cache reads.
+func (c *ModelTokenCard) RemainingTokens() int64 {
+	return c.RemainingUnits() / RewardUnitsPerToken
+}
+
+type ModelTokenCardReserveParams struct {
+	UserID         int64
+	APIKeyID       int64
+	RequestID      string
+	EstimatedModel string
+	Platform       string
+	Units          int64
+	ExpiresAt      time.Time
+}
+
+type ModelTokenCardReservation struct {
+	ReservationID string
+	CardID        int64
+	ReservedUnits int64
+}
+
+// A hold can cover less than requested. Release each reservation by its own ID.
+type ModelTokenCardReservationResult struct {
+	ReservedUnits int64
+	Reservations  []ModelTokenCardReservation
+}
+
+type ModelTokenCardLedger struct {
+	ID                    int64           `json:"id"`
+	CardID                int64           `json:"card_id"`
+	UserID                int64           `json:"user_id"`
+	APIKeyID              int64           `json:"api_key_id"`
+	RequestID             string          `json:"request_id"`
+	ReservationID         string          `json:"reservation_id,omitempty"`
+	UsageLogID            *int64          `json:"usage_log_id,omitempty"`
+	RequestedModel        string          `json:"requested_model"`
+	EffectiveBillingModel string          `json:"effective_billing_model"`
+	UnitsDeducted         int64           `json:"units_deducted"`
+	TokenBreakdown        json.RawMessage `json:"token_breakdown"`
+	CoveredCost           float64         `json:"covered_cost"`
+	RemainingAfter        int64           `json:"remaining_after"`
+	CreatedAt             time.Time       `json:"created_at"`
+}
+
+type ModelTokenCardRepository interface {
+	CreateCard(ctx context.Context, card *ModelTokenCard) (*ModelTokenCard, error)
+	BatchCreateCards(ctx context.Context, cards []*ModelTokenCard) ([]*ModelTokenCard, error)
+	GetByID(ctx context.Context, cardID int64) (*ModelTokenCard, error)
+	ListByUser(ctx context.Context, userID int64) ([]*ModelTokenCard, error)
+	ListAdmin(ctx context.Context, userID int64, status string, limit, offset int) ([]*ModelTokenCard, int64, error)
+	ClaimCard(ctx context.Context, cardID, userID int64) (*ModelTokenCard, error)
+	RevokeCard(ctx context.Context, cardID int64) error
+	HasPotentialActiveCardForUser(ctx context.Context, userID int64) (bool, error)
+	ListActiveMatchingCards(ctx context.Context, userID int64, model, platform string) ([]*ModelTokenCard, error)
+	ReserveUnits(ctx context.Context, params ModelTokenCardReserveParams) (*ModelTokenCardReservationResult, error)
+	ReleaseReservation(ctx context.Context, reservationID string) error
+	ExpireStaleReservations(ctx context.Context, now time.Time) (int64, error)
+	ListCardLedgers(ctx context.Context, cardID, userID int64, limit, offset int) ([]*ModelTokenCardLedger, error)
+}

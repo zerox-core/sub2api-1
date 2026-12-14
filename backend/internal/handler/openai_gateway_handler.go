@@ -250,6 +250,9 @@ func usageRecordContext(parent context.Context, base context.Context) context.Co
 	if parent == nil {
 		return base
 	}
+	if hold := service.ModelTokenCardHoldFromContext(parent); hold != nil {
+		base = hold.WithContext(base)
+	}
 	if clientRequestID, _ := parent.Value(ctxkey.ClientRequestID).(string); strings.TrimSpace(clientRequestID) != "" {
 		base = context.WithValue(base, ctxkey.ClientRequestID, strings.TrimSpace(clientRequestID))
 	}
@@ -268,6 +271,7 @@ func wrapUsageRecordTaskContext(parent context.Context, task service.UsageRecord
 	}
 	done := func() {}
 	if parent != nil {
+		service.ModelTokenCardHoldFromContext(parent).Submit()
 		done = service.InflightReservationFromContext(parent).Acquire()
 	}
 	return func(ctx context.Context) {
@@ -617,7 +621,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	}
 
 	// 余额模式在途预留：防止并发请求在预检时看到同一份余额而集体透支。
-	inflightRelease, err := reserveInflightBalance(c, h.billingCacheService, h.gatewayService, apiKey, subscription, tokenInflightEstimate(reqModel, body))
+	inflightRelease, err := reserveInflightBalance(c, h.billingCacheService, h.gatewayService, apiKey, subscription, tokenInflightEstimate(reqModel, body), rewardRoute{mapping: channelMapping, requested: reqModel})
 	if err != nil {
 		reqLog.Info("openai.inflight_reservation_rejected", zap.Error(err))
 		status, code, message, retryAfter := billingErrorDetails(err)
@@ -1283,7 +1287,7 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 	}
 
 	// 余额模式在途预留（与计费同口径估算；计费任务扣减余额缓存后才释放）。
-	inflightDone, inflightErr := reserveInflightBalance(c, h.billingCacheService, h.gatewayService, apiKey, subscription, tokenInflightEstimate(reqModel, body))
+	inflightDone, inflightErr := reserveInflightBalance(c, h.billingCacheService, h.gatewayService, apiKey, subscription, tokenInflightEstimate(reqModel, body), rewardRoute{mapping: channelMappingMsg, requested: reqModel, dispatch: preferredMappedModel})
 	if inflightErr != nil {
 		status, code, message, retryAfter := billingErrorDetails(inflightErr)
 		if retryAfter > 0 {
@@ -2275,7 +2279,18 @@ func (h *OpenAIGatewayHandler) acquireResponsesAccountSlot(
 	streamStarted *bool,
 	reqLog *zap.Logger,
 ) (func(), openAISlotAcquireResult) {
-	return h.acquireOpenAIAccountSlot(c, groupID, sessionHash, selection, reqStream, streamStarted, reqLog, nil)
+	release, status := h.acquireOpenAIAccountSlot(c, groupID, sessionHash, selection, reqStream, streamStarted, reqLog, nil)
+	if status == openAISlotAcquireOK {
+		if err := reserveRewardAttempt(c, selection.Account, nil, nil); err != nil {
+			if release != nil {
+				release()
+			}
+			httpStatus, code, message, _ := billingErrorDetails(err)
+			h.handleStreamingAwareError(c, httpStatus, code, message, *streamStarted)
+			return nil, openAISlotAcquireFailed
+		}
+	}
+	return release, status
 }
 
 type openAISlotErrorWriter func(status int, errType, code, message string)
@@ -3449,6 +3464,10 @@ func getContextInt64(c *gin.Context, key string) (int64, bool) {
 }
 
 func (h *OpenAIGatewayHandler) submitUsageRecordTask(parent context.Context, task service.UsageRecordTask) {
+	if service.ModelTokenCardHoldFromContext(parent) != nil {
+		h.submitMandatoryUsageRecordTask(parent, task)
+		return
+	}
 	if task == nil {
 		return
 	}

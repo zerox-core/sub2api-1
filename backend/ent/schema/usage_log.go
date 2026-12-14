@@ -186,6 +186,13 @@ func (UsageLog) Fields() []ent.Field {
 			Default(time.Now).
 			Immutable().
 			SchemaType(map[string]string{dialect.Postgres: "timestamptz"}),
+		field.String("effective_billing_model").MaxLen(128).Optional().Nillable(),
+		field.Float("gross_actual_cost").Optional().Nillable().
+			SchemaType(map[string]string{dialect.Postgres: "numeric(20,8)"}),
+		field.Float("reward_covered_cost").Default(0).
+			SchemaType(map[string]string{dialect.Postgres: "numeric(20,8)"}),
+		field.Int64("reward_units_used").Default(0),
+		field.String("billing_status").MaxLen(32).Optional().Nillable(),
 	}
 }
 

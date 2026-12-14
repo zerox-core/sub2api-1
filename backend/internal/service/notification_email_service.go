@@ -26,6 +26,7 @@ const (
 	NotificationEmailEventSubscriptionPurchaseSuccess = "subscription.purchase_success"
 	NotificationEmailEventSubscriptionExpiryReminder  = "subscription.expiry_reminder"
 	NotificationEmailEventBalanceLow                  = "balance.low"
+	NotificationEmailEventRewardCardGranted           = "reward_card.granted"
 	NotificationEmailEventBalanceRechargeSuccess      = "balance.recharge_success"
 	NotificationEmailEventAccountQuotaAlert           = "account.quota_alert"
 	NotificationEmailEventContentModerationViolation  = "content_moderation.violation_notice"
@@ -518,6 +519,15 @@ func (s *NotificationEmailService) sampleVariables(ctx context.Context, event, l
 		variables[key] = value
 	}
 	variables["site_name"] = s.siteName(ctx)
+	if event == NotificationEmailEventRewardCardGranted {
+		variables["card_title"] = "Welcome bonus"
+		if locale == notificationEmailLocaleChinese {
+			variables["card_title"] = "新用户奖励卡"
+		}
+		variables["total_tokens"] = "100000"
+		variables["model_patterns"] = "gpt-*"
+		variables["reward_cards_url"] = "https://example.com/reward-cards"
+	}
 	if variables["unsubscribe_url"] == "" && info.Optional {
 		variables["unsubscribe_url"] = "https://example.com/unsubscribe"
 	}
@@ -1027,6 +1037,7 @@ var notificationEmailEventOrder = []string{
 	NotificationEmailEventSubscriptionPurchaseSuccess,
 	NotificationEmailEventSubscriptionExpiryReminder,
 	NotificationEmailEventBalanceLow,
+	NotificationEmailEventRewardCardGranted,
 	NotificationEmailEventBalanceRechargeSuccess,
 	NotificationEmailEventAccountQuotaAlert,
 	NotificationEmailEventContentModerationViolation,
@@ -1037,6 +1048,14 @@ var notificationEmailEventOrder = []string{
 }
 
 var notificationEmailEventDefinitions = map[string]NotificationEmailEventInfo{
+	NotificationEmailEventRewardCardGranted: {
+		Event:        NotificationEmailEventRewardCardGranted,
+		Label:        "Reward card granted",
+		Description:  "Sent when a user receives a model token reward card.",
+		Category:     "billing",
+		Optional:     true,
+		Placeholders: append(append([]string{}, notificationEmailCommonPlaceholders...), "card_title", "total_tokens", "model_patterns", "expiry_time", "reward_cards_url", "unsubscribe_url"),
+	},
 	NotificationEmailEventAuthVerifyCode: {
 		Event:        NotificationEmailEventAuthVerifyCode,
 		Label:        "Email verification code",
@@ -1155,6 +1174,34 @@ var notificationEmailEventDefinitions = map[string]NotificationEmailEventInfo{
 }
 
 var notificationEmailOfficialTemplates = map[string]map[string]notificationEmailOfficialTemplate{
+	NotificationEmailEventRewardCardGranted: {
+		notificationEmailDefaultLocale: {
+			Subject: "[{{site_name}}] You received a reward card",
+			HTML: notificationEmailCard("#242331", "Your new reward card", `
+<p>Hello {{recipient_name}},</p>
+<div style="background:#191923;color:#f6d48a;border-radius:16px;padding:24px">
+  <strong>{{card_title}}</strong>
+  <div style="font-size:28px;font-weight:bold">{{total_tokens}} tokens</div>
+  <div style="color:#fff">Eligible models ・ {{model_patterns}}<br>Expires ・ {{expiry_time}}</div>
+</div>
+<p>Open your cards to check the terms and claim this reward if required.</p>
+<p><a class="button" href="{{reward_cards_url}}">View reward cards</a></p>
+<p class="muted"><a href="{{unsubscribe_url}}">Unsubscribe from reward card emails</a></p>`),
+		},
+		notificationEmailLocaleChinese: {
+			Subject: "[{{site_name}}] 您收到了一张奖励卡",
+			HTML: notificationEmailCard("#242331", "您收到了一张奖励卡", `
+<p>{{recipient_name}}，您好！</p>
+<div style="background:#191923;color:#f6d48a;border-radius:16px;padding:24px">
+  <strong>{{card_title}}</strong>
+  <div style="font-size:28px;font-weight:bold">{{total_tokens}} tokens</div>
+  <div style="color:#fff">适用模型 ・ {{model_patterns}}<br>到期时间 ・ {{expiry_time}}</div>
+</div>
+<p>请在奖励卡页面查看使用规则。如卡片显示「待领取」，请先领取再使用。</p>
+<p><a class="button" href="{{reward_cards_url}}">查看奖励卡</a></p>
+<p class="muted"><a href="{{unsubscribe_url}}">退订奖励卡邮件通知</a></p>`),
+		},
+	},
 	NotificationEmailEventAuthVerifyCode: {
 		notificationEmailDefaultLocale: {
 			Subject: "[{{site_name}}] Email verification code",

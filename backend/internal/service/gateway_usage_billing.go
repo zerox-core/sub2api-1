@@ -73,6 +73,8 @@ type usageLogBestEffortWriter interface {
 
 // postUsageBillingParams 统一扣费所需的参数
 type postUsageBillingParams struct {
+	RewardPrices          ModelTokenCardPrices
+	GrossActualCost       float64
 	Cost                  *CostBreakdown
 	User                  *User
 	APIKey                *APIKey
@@ -215,6 +217,9 @@ func postUsageBilling(ctx context.Context, p *postUsageBillingParams, deps *bill
 }
 
 func resolveUsageBillingRequestID(ctx context.Context, upstreamRequestID string) string {
+	if hold := ModelTokenCardHoldFromContext(ctx); hold != nil {
+		return hold.RequestID
+	}
 	// Forced durable money-event IDs must win over client/local context IDs so
 	// standalone web_search / async video cannot collapse under a reused client id.
 	if requestID := strings.TrimSpace(upstreamRequestID); requestID != "" {
@@ -291,6 +296,7 @@ func buildUsageBillingCommand(requestID string, usageLog *UsageLog, p *postUsage
 	}
 
 	cmd := &UsageBillingCommand{
+		GrossActualCost:    p.Cost.ActualCost,
 		RequestID:          requestID,
 		APIKeyID:           p.APIKey.ID,
 		UserID:             p.User.ID,
@@ -299,6 +305,7 @@ func buildUsageBillingCommand(requestID string, usageLog *UsageLog, p *postUsage
 		RequestPayloadHash: strings.TrimSpace(p.RequestPayloadHash),
 	}
 	if usageLog != nil {
+		cmd.EffectiveBillingModel = usageLog.EffectiveBillingModel
 		cmd.Model = usageLog.Model
 		cmd.BillingType = usageLog.BillingType
 		cmd.InputTokens = usageLog.InputTokens
@@ -351,21 +358,42 @@ func buildUsageBillingCommand(requestID string, usageLog *UsageLog, p *postUsage
 }
 
 func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog, p *postUsageBillingParams, deps *billingDeps, repo UsageBillingRepository) (bool, error) {
+	hold := ModelTokenCardHoldFromContext(ctx)
+	if hold != nil && (p == nil || deps == nil || usageLog == nil || p.SimpleModeKeyRateLimitOnly) {
+		return false, ErrModelTokenCardInvalidReservation
+	}
 	if p == nil || deps == nil {
 		return false, nil
 	}
 
 	cmd := buildUsageBillingCommand(requestID, usageLog, p)
+	if usageLog != nil && cmd != nil {
+		usageLog.GrossActualCost = cmd.GrossActualCost
+	}
 	if cmd == nil || cmd.RequestID == "" || repo == nil {
+		if hold != nil || (usageLog != nil && (usageLog.RewardUnitsUsed > 0 || usageLog.RewardCoveredCost > 0)) {
+			return false, ErrModelTokenCardInvalidReservation
+		}
 		if p.SimpleModeKeyRateLimitOnly {
 			return false, ErrSimpleModeKeyRateLimitBillingUnavailable
 		}
 		// The legacy path is only a fallback for standard billing. Simple mode
 		// must retain request-id deduplication and never bill other balances.
 		postUsageBilling(ctx, p, deps)
+		if usageLog != nil {
+			usageLog.BillingStatus = BillingStatusSettled
+		}
 		return true, nil
 	}
 
+	if hold != nil {
+		cmd.RewardHold = hold
+		cmd.RewardLog = usageLog
+		cmd.RewardPrices = p.RewardPrices
+		if usageLog.BillingMode != nil && *usageLog.BillingMode != string(BillingModeToken) {
+			cmd.MediaType = *usageLog.BillingMode
+		}
+	}
 	billingCtx, cancel := detachedBillingContext(ctx)
 	defer cancel()
 
@@ -375,8 +403,25 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 	}
 
 	if result == nil || !result.Applied {
+		if hold != nil {
+			hold.release()
+		}
 		deps.deferredService.ScheduleLastUsedUpdate(p.Account.ID)
 		return false, nil
+	}
+
+	if usageLog != nil {
+		usageLog.BillingStatus = BillingStatusSettled
+	}
+	if hold != nil {
+		usageLog.SetRewardSettlement(result)
+		usageLog.rewardLogPersisted = result.RewardLogPersisted
+		// Cache and balance notifications see the committed net charge.
+		net, params := *p.Cost, *p
+		net.ActualCost = usageLog.ActualCost
+		params.Cost = &net
+		params.GrossActualCost = cmd.GrossActualCost
+		p = &params
 	}
 
 	if result.APIKeyQuotaExhausted {
@@ -416,8 +461,12 @@ func finalizePostUsageBilling(ctx context.Context, p *postUsageBillingParams, de
 		syncBalanceCacheAfterDeduction(ctx, p, deps, result)
 	}
 
-	if p.Cost.ActualCost > 0 && p.APIKey != nil && p.APIKey.HasRateLimits() && deps.billingCacheService != nil {
-		deps.billingCacheService.QueueUpdateAPIKeyRateLimitUsage(p.APIKey.ID, p.Cost.ActualCost)
+	gross := p.Cost.ActualCost
+	if p.GrossActualCost > 0 {
+		gross = p.GrossActualCost
+	}
+	if gross > 0 && p.APIKey != nil && p.APIKey.HasRateLimits() && deps.billingCacheService != nil {
+		deps.billingCacheService.QueueUpdateAPIKeyRateLimitUsage(p.APIKey.ID, gross)
 	}
 
 	deps.deferredService.ScheduleLastUsedUpdate(p.Account.ID)
@@ -429,13 +478,13 @@ func finalizePostUsageBilling(ctx context.Context, p *postUsageBillingParams, de
 	//     限制在并发 in-flight 请求数量内（旧实现的异步入队会让超支无限累积直到 worker 处理）
 	//   - DB 异步(flusher_enabled=false):在独立 goroutine 中走 detached context,失败用 ALERT log 触发 oncall 对账
 	//   - flusher_enabled=true:不直写 DB,由 flusher 异步批量刷（markDirty 已在 IncrementUserPlatformQuotaUsage 内部完成）
-	if !p.IsSubscriptionBill && p.Platform != "" && p.Cost.ActualCost > 0 && p.User != nil && deps.userPlatformQuotaRepo != nil && deps.billingCacheService != nil {
+	if !p.IsSubscriptionBill && p.Platform != "" && gross > 0 && p.User != nil && deps.userPlatformQuotaRepo != nil && deps.billingCacheService != nil {
 		if deps.billingCacheService.HasUserPlatformQuotaLimit(ctx, p.User.ID, p.Platform) {
-			deps.billingCacheService.IncrementUserPlatformQuotaUsage(p.User.ID, p.Platform, p.Cost.ActualCost)
+			deps.billingCacheService.IncrementUserPlatformQuotaUsage(p.User.ID, p.Platform, gross)
 			if deps.cfg == nil || !deps.cfg.Database.UserPlatformQuotaFlusherEnabled {
 				// 降级路径:flusher 未启用时保留原有异步直写 DB
 				dbCtx, dbCancel := detachUpstreamContext(ctx)
-				userID, platform, cost := p.User.ID, p.Platform, p.Cost.ActualCost
+				userID, platform, cost := p.User.ID, p.Platform, gross
 				go func() {
 					defer func() {
 						if r := recover(); r != nil {
@@ -613,11 +662,22 @@ func (s *GatewayService) billingDeps() *billingDeps {
 }
 
 func writeUsageLogBestEffort(ctx context.Context, repo UsageLogRepository, usageLog *UsageLog, logKey string) {
-	if repo == nil || usageLog == nil {
+	if repo == nil || usageLog == nil || usageLog.rewardLogPersisted {
 		return
 	}
 	usageCtx, cancel := detachedBillingContext(ctx)
 	defer cancel()
+	if details, ok := repo.(interface {
+		UpdateUsageBillingDetails(context.Context, *UsageLog) error
+	}); ok && usageLog.BillingStatus != "" {
+		defer func() {
+			detailCtx, stop := detachedBillingContext(ctx)
+			defer stop()
+			if err := details.UpdateUsageBillingDetails(detailCtx, usageLog); err != nil {
+				logger.LegacyPrintf(logKey, "usage billing details: %v", err)
+			}
+		}()
+	}
 
 	if writer, ok := repo.(usageLogBestEffortWriter); ok {
 		if err := writer.CreateBestEffort(usageCtx, usageLog); err != nil {
@@ -805,24 +865,7 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 	multiplier, imageMultiplier := computePeakAwareMultipliers(apiKey, multiplier, pricingAt)
 
 	// 确定计费模型
-	concreteBillingModel := forwardResultBillingModel(result.Model, result.UpstreamModel)
-	billingModel := concreteBillingModel
-	if input.BillingModelSource == BillingModelSourceChannelMapped && input.ChannelMappedModel != "" {
-		billingModel = input.ChannelMappedModel
-	}
-	if input.BillingModelSource == BillingModelSourceRequested && input.OriginalModel != "" {
-		billingModel = input.OriginalModel
-	}
-	// composite 分组的公开别名（如 all/claude）会经 OriginalModel/ChannelMappedModel
-	// 进入上面的来源覆盖：任意别名查无价会静默落 $0，含家族词的别名则被价格表的
-	// 家族模糊匹配错计（如 Opus 流量按 Sonnet 兜底价）。除非管理员为别名显式配置了
-	// 渠道定价（OpenRouter 式自定价），composite 请求一律按实际转发的具体模型计费。
-	if apiKey.Group != nil && apiKey.Group.Platform == PlatformComposite {
-		billingModel = s.compositeBillableModel(ctx, apiKey, billingModel, concreteBillingModel)
-	}
-	// 通用兜底（与 OpenAI 路径的 usageBillingModelCandidates 语义对齐）：
-	// 选定模型查不到任何价格时回退到实际转发的具体模型。已定价流量不受影响。
-	billingModel = s.billableModelWithFallback(ctx, apiKey, billingModel, result.UpstreamModel, result.Model)
+	billingModel := s.effectiveBillingModel(ctx, apiKey, input.ChannelUsageFields, result.Model, result.UpstreamModel)
 
 	// 确定 RequestedModel（渠道映射前的原始模型）
 	requestedModel := result.Model
@@ -846,9 +889,8 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 			responseCost := s.calculateRecordUsageCost(ctx, result, apiKey, responseModel, multiplier, imageMultiplier, pricingAt)
 			baselineChannelPriced := s.resolveChannelPricing(ctx, billingModel, apiKey) != nil
 			if responseModelBillingAdoptable(cost, responseCost, baselineChannelPriced, responseChannelPriced) {
-				// billingModel 到此为止只是定价查表的入参，后续流程只消费 cost，
-				// 因此这里不改写它，改由日志记录实际生效的计费基准。
 				logResponseModelBillingApplied("service.gateway", account, result.RequestID, billingModel, responseModel, cost, responseCost)
+				billingModel = responseModel
 				cost = responseCost
 			}
 		}
@@ -865,6 +907,7 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 	accountRateMultiplier := account.BillingRateMultiplier()
 	usageLog := s.buildRecordUsageLog(ctx, input, result, apiKey, user, account, subscription,
 		requestedModel, multiplier, imageMultiplier, accountRateMultiplier, billingType, cacheTTLOverridden, cost)
+	usageLog.EffectiveBillingModel = billingModel
 
 	// 计算账号统计定价费用（使用最终上游模型匹配自定义规则）
 	if apiKey.GroupID != nil {
@@ -903,7 +946,12 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 		}
 	}
 	requestID := usageLog.RequestID
-	_, billingErr := applyUsageBilling(ctx, requestID, usageLog, &postUsageBillingParams{
+	var prices ModelTokenCardPrices
+	if ModelTokenCardHoldFromContext(ctx) != nil {
+		prices = modelTokenCardPrices(cost, result.SearchCount, multiplier, s.billingService, apiKey)
+	}
+	applied, billingErr := applyUsageBilling(ctx, requestID, usageLog, &postUsageBillingParams{
+		RewardPrices:               prices,
 		Cost:                       cost,
 		User:                       user,
 		APIKey:                     apiKey,
@@ -917,7 +965,14 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 		SimpleModeKeyRateLimitOnly: simpleModeKeyRateLimitOnly,
 	}, s.billingDeps(), s.usageBillingRepo)
 
+	if billingErr == nil && !applied && ModelTokenCardHoldFromContext(ctx) != nil {
+		return nil
+	}
 	if billingErr != nil {
+		usageLog.BillingStatus = BillingStatusFailed
+		if ModelTokenCardHoldFromContext(ctx) != nil {
+			usageLog.BillingStatus = BillingStatusPendingReconcile
+		}
 		usageLog.ActualCost = 0
 		writeUsageLogBestEffort(ctx, s.usageLogRepo, usageLog, "service.gateway")
 		return billingErr

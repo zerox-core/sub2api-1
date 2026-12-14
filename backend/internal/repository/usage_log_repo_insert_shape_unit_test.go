@@ -5,6 +5,7 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"regexp"
 	"strconv"
 	"strings"
@@ -142,4 +143,38 @@ func TestPrepareUsageLogInsert_UpstreamRequestIDArgWiring(t *testing.T) {
 	require.False(t, nullArg.Valid, "absent upstream request id must be NULL")
 
 	require.Contains(t, usageLogSelectColumns, "upstream_request_id")
+}
+
+func TestRewardUsageLogInsertAndScan(t *testing.T) {
+	log := &service.UsageLog{
+		UserID: 1, APIKeyID: 2, AccountID: 3, RequestID: "reward", Model: "requested",
+		EffectiveBillingModel: "billed", GrossActualCost: 1.25, RewardCoveredCost: 1.25,
+		RewardUnitsUsed: 125, BillingStatus: "settled",
+	}
+	prepared := prepareUsageLogInsert(log)
+	key := usageLogBatchKey(log.RequestID, log.APIKeyID)
+	batch, args := buildUsageLogBatchInsertQuery([]string{key}, map[string]usageLogInsertPrepared{key: prepared})
+	bestEffort, bestArgs := buildUsageLogBestEffortInsertQuery([]usageLogInsertPrepared{prepared})
+	require.Equal(t, prepared.args, args[1:])
+	require.Equal(t, prepared.args, bestArgs)
+	for _, query := range []string{batch, bestEffort} {
+		for _, col := range []string{"effective_billing_model", "gross_actual_cost", "reward_covered_cost", "reward_units_used", "billing_status"} {
+			require.Equal(t, 3, strings.Count(query, col), col)
+		}
+	}
+
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	rows := sqlmock.NewRows(strings.Split(usageLogSelectColumns, ", "))
+	rows.AddRow(append([]driver.Value{int64(42)}, anySliceToDriverValues(prepared.args)...)...)
+	mock.ExpectQuery("SELECT .* FROM usage_logs").WillReturnRows(rows)
+	got, err := (&usageLogRepository{sql: db}).GetByID(context.Background(), 42)
+	require.NoError(t, err)
+	require.Equal(t, log.EffectiveBillingModel, got.EffectiveBillingModel)
+	require.Equal(t, log.GrossActualCost, got.GrossActualCost)
+	require.Equal(t, log.RewardCoveredCost, got.RewardCoveredCost)
+	require.Equal(t, log.RewardUnitsUsed, got.RewardUnitsUsed)
+	require.Equal(t, log.BillingStatus, got.BillingStatus)
+	require.Zero(t, got.ActualCost)
 }

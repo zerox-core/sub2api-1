@@ -165,6 +165,7 @@ func APIKeyAuthWithSubscriptionGoogle(apiKeyService *service.APIKeyService, subs
 			return
 		}
 
+		enableCardAdmission(c, apiKeyService, apiKey.User.ID)
 		isSubscriptionType := apiKey.Group != nil && apiKey.Group.IsSubscriptionType()
 		if isSubscriptionType && subscriptionService != nil {
 			subscription, err := subscriptionService.GetActiveSubscription(
@@ -187,7 +188,7 @@ func APIKeyAuthWithSubscriptionGoogle(apiKeyService *service.APIKeyService, subs
 				subscription = refreshed
 				_, err = subscriptionService.ValidateAndCheckLimits(subscription, apiKey.Group)
 			}
-			if err != nil {
+			if err != nil && !service.DeferPaymentToModelTokenCard(c.Request.Context(), apiKey.User.ID, err) {
 				status := 403
 				if errors.Is(err, service.ErrDailyLimitExceeded) ||
 					errors.Is(err, service.ErrWeeklyLimitExceeded) ||
@@ -200,7 +201,7 @@ func APIKeyAuthWithSubscriptionGoogle(apiKeyService *service.APIKeyService, subs
 
 			c.Set(string(ContextKeySubscription), subscription)
 		} else {
-			if apiKeyBalanceBelowAuthThreshold(apiKey.User.Balance, cfg) {
+			if apiKeyBalanceBelowAuthThreshold(apiKey.User.Balance, cfg) && (apiKey.User.Balance < 0 || !service.DeferPaymentToModelTokenCard(c.Request.Context(), apiKey.User.ID, service.ErrInsufficientBalance)) {
 				abortWithGoogleError(c, 403, "Insufficient account balance")
 				return
 			}

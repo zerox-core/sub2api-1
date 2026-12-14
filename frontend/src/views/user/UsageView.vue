@@ -668,6 +668,11 @@ const exportToCSV = async () => {
       'Rate Multiplier',
       'Billed Cost',
       'Original Cost',
+      'Effective Billing Model',
+      'Gross Billed Cost',
+      'Reward Covered Cost',
+      'Reward Units Used',
+      'Billing Status',
       'First Token (ms)',
       'Duration (ms)',
     ]
@@ -687,6 +692,11 @@ const exportToCSV = async () => {
       log.rate_multiplier,
       log.actual_cost.toFixed(8),
       log.total_cost.toFixed(8),
+      log.effective_billing_model ?? '',
+      log.gross_actual_cost?.toFixed(8) ?? '',
+      log.reward_covered_cost?.toFixed(8) ?? '',
+      log.reward_units_used ?? '',
+      log.billing_status ?? '',
       log.first_token_ms ?? '',
       log.duration_ms ?? '',
     ].map(escapeCSVValue))

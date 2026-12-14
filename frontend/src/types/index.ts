@@ -1776,6 +1776,11 @@ export interface UsageLog {
   cache_read_cost: number
   total_cost: number
   actual_cost: number
+  effective_billing_model?: string
+  gross_actual_cost?: number | null
+  reward_covered_cost?: number
+  reward_units_used?: number
+  billing_status?: string
   rate_multiplier: number
   long_context_billing_applied: boolean
   billing_type: number

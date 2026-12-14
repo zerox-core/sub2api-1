@@ -173,6 +173,10 @@ func isUserTimingPath(path string) bool {
 		return true
 	case rest == "/announcements", strings.HasPrefix(rest, "/announcements/"):
 		return true
+	case rest == "/reward-cards", strings.HasPrefix(rest, "/reward-cards/"):
+		return true
+	case rest == "/user-notifications", strings.HasPrefix(rest, "/user-notifications/"):
+		return true
 	case rest == "/redeem", strings.HasPrefix(rest, "/redeem/"):
 		return true
 	case rest == "/subscriptions", strings.HasPrefix(rest, "/subscriptions/"):

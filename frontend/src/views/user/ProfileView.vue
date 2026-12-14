@@ -32,6 +32,13 @@
         </div>
       </div>
 
+      <router-link v-if="user && !authStore.isSimpleMode" to="/reward-cards"
+        class="card flex items-center gap-3 p-5 text-sm font-medium text-gray-900 hover:text-primary-600 dark:text-white">
+        <Icon name="gift" class="text-primary-500" />
+        {{ t('rewardCards.title') }}
+        <Icon name="chevronRight" class="ml-auto" />
+      </router-link>
+
       <ProfilePasswordForm />
 
       <ProfileBalanceNotifyCard

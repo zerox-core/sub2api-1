@@ -49,6 +49,11 @@ func RegisterAdminRoutes(
 		// 公告管理
 		registerAnnouncementRoutes(admin, h)
 
+		cards := admin.Group("/reward-cards")
+		cards.GET("", h.Admin.RewardCard.List)
+		cards.POST("", h.Admin.RewardCard.Grant)
+		cards.POST("/:id/revoke", h.Admin.RewardCard.Revoke)
+
 		// OpenAI OAuth
 		registerOpenAIOAuthRoutes(admin, h)
 

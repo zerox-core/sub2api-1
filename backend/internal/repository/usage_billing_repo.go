@@ -3,12 +3,14 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/lib/pq"
 )
 
 type usageBillingRepository struct {
@@ -51,8 +53,34 @@ func (r *usageBillingRepository) Apply(ctx context.Context, cmd *service.UsageBi
 	}
 
 	result := &service.UsageBillingApplyResult{Applied: true}
-	if err := r.applyUsageBillingEffects(ctx, tx, cmd, result); err != nil {
+	// Keep the original gross command intact for retries, including retries
+	// after an ambiguous Commit. Only the local copy carries residual charges.
+	effects := *cmd
+	if cmd.RewardHold != nil {
+		if err := settleModelTokenCards(ctx, tx, &effects, result); err != nil {
+			return nil, err
+		}
+	}
+	result.SubscriptionCharged = effects.SubscriptionCost
+	result.BalanceCharged = effects.BalanceCost
+	if err := r.applyUsageBillingEffects(ctx, tx, &effects, result); err != nil {
 		return nil, err
+	}
+	if cmd.RewardHold != nil && cmd.RewardLog != nil {
+		log := *cmd.RewardLog
+		if log.UserID != cmd.UserID || log.APIKeyID != cmd.APIKeyID || log.RequestID != cmd.RequestID {
+			return nil, service.ErrModelTokenCardInvalidReservation
+		}
+		log.GrossActualCost = cmd.GrossActualCost
+		log.EffectiveBillingModel = cmd.EffectiveBillingModel
+		log.SetRewardSettlement(result)
+		if _, err := (&usageLogRepository{}).createSingle(ctx, tx, &log); err != nil {
+			return nil, err
+		}
+		if err := updateUsageBillingDetails(ctx, tx, &log); err != nil {
+			return nil, err
+		}
+		result.RewardLogPersisted = true
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -60,6 +88,123 @@ func (r *usageBillingRepository) Apply(ctx context.Context, cmd *service.UsageBi
 	}
 	tx = nil
 	return result, nil
+}
+
+// Lock reservations before cards, just like the expiry/release path. Never
+// trust a caller's order, amount, ownership, or estimated model.
+func settleModelTokenCards(ctx context.Context, tx *sql.Tx, cmd *service.UsageBillingCommand, result *service.UsageBillingApplyResult) error {
+	h := cmd.RewardHold
+	invalid := service.ErrModelTokenCardInvalidReservation
+	if h.RequestID != cmd.RequestID || len(h.Reservations) == 0 || cmd.GrossActualCost < 0 ||
+		cmd.BalanceCost+cmd.SubscriptionCost != cmd.GrossActualCost || (cmd.SubscriptionCost > 0 && (cmd.SubscriptionID == nil || cmd.BalanceCost > 0)) {
+		return invalid
+	}
+	ids := make([]string, 0, len(h.Reservations))
+	byCard := make(map[int64]service.ModelTokenCardReservation, len(h.Reservations))
+	for _, r := range h.Reservations {
+		if r.ReservedUnits <= 0 || r.ReservationID == "" {
+			return invalid
+		}
+		ids = append(ids, r.ReservationID)
+		byCard[r.CardID] = r
+	}
+	if len(byCard) != len(ids) {
+		return invalid
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT reservation_id,card_id,reserved_units
+		FROM user_model_token_card_reservations
+		WHERE reservation_id=ANY($1::text[]) AND user_id=$2 AND api_key_id=$3 AND request_id=$4
+		AND estimated_model=$5 AND status='reserved' AND expires_at>NOW()
+		ORDER BY id FOR UPDATE`, pq.Array(ids), cmd.UserID, cmd.APIKeyID, cmd.RequestID, h.EstimatedModel)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	cardIDs := make([]int64, 0, len(ids))
+	for rows.Next() {
+		var r service.ModelTokenCardReservation
+		if err := rows.Scan(&r.ReservationID, &r.CardID, &r.ReservedUnits); err != nil {
+			return err
+		}
+		if byCard[r.CardID] != r {
+			return invalid
+		}
+		cardIDs = append(cardIDs, r.CardID)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(cardIDs) != len(ids) {
+		return invalid
+	}
+	cards, err := listModelTokenCards(ctx, tx, "user_id=$1 AND id=ANY($2::bigint[])"+modelTokenCardOrder+" FOR UPDATE", cmd.UserID, pq.Array(cardIDs))
+	if err != nil {
+		return err
+	}
+	if len(cards) != len(ids) {
+		return invalid
+	}
+	total := cmd.RewardUnits()
+	for _, card := range cards {
+		r := byCard[card.ID]
+		if card.ReservedUnits < r.ReservedUnits || !service.MatchPlatform(card.Platforms, h.Platform) ||
+			!service.MatchModelPatterns(card.ModelPatterns, h.EstimatedModel) {
+			return invalid
+		}
+		// Honor an already issued hold across grant expiry/revocation, but
+		// never spend it on an out-of-scope response/pricing fallback.
+		var used int64
+		if service.MatchModelPatterns(card.ModelPatterns, cmd.EffectiveBillingModel) {
+			used = min(r.ReservedUnits, total-result.RewardUnitsUsed)
+		}
+		status := "settled"
+		if used == 0 {
+			status = "released"
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE user_model_token_card_reservations
+			SET status=$2, settled_units=$3, settled_at=NOW() WHERE reservation_id=$1 AND status='reserved'`, r.ReservationID, status, used); err != nil {
+			return err
+		}
+		var remaining int64
+		if err := tx.QueryRowContext(ctx, `UPDATE user_model_token_cards SET
+			reserved_units=reserved_units-$2, used_units=used_units+$3,
+			status=CASE WHEN used_units+$3>=total_units AND status='active' THEN 'exhausted' ELSE status END,
+			updated_at=NOW() WHERE id=$1 AND reserved_units >= $2
+			RETURNING total_units-used_units-reserved_units`, card.ID, r.ReservedUnits, used).Scan(&remaining); err != nil {
+			return err
+		}
+		if used == 0 {
+			continue
+		}
+		breakdown, _ := json.Marshal(map[string]int64{"input_tokens": int64(cmd.InputTokens), "output_tokens": int64(cmd.OutputTokens),
+			"cache_creation_tokens": int64(cmd.CacheCreationTokens), "cache_read_tokens": int64(cmd.CacheReadTokens),
+			"offset_units": result.RewardUnitsUsed, "covered_units": used})
+		result.RewardUnitsUsed += used
+		cumulative := cmd.RewardCost(result.RewardUnitsUsed)
+		covered := service.QuantizeUsageBillingAmount(cumulative - result.RewardCoveredCost)
+		result.RewardCoveredCost = cumulative
+		requested := cmd.Model
+		if cmd.RewardLog != nil && cmd.RewardLog.RequestedModel != "" {
+			requested = cmd.RewardLog.RequestedModel
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO user_model_token_card_ledgers
+			(card_id,user_id,api_key_id,request_id,reservation_id,requested_model,effective_billing_model,
+			units_deducted,token_breakdown,covered_cost,remaining_after)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11)`, card.ID, cmd.UserID, cmd.APIKeyID, cmd.RequestID, r.ReservationID,
+			requested, cmd.EffectiveBillingModel, used, string(breakdown), covered, remaining); err != nil {
+			return err
+		}
+	}
+	residual := service.QuantizeUsageBillingAmount(cmd.GrossActualCost - result.RewardCoveredCost)
+	if residual < 0 || residual > cmd.GrossActualCost {
+		return invalid
+	}
+	if cmd.SubscriptionCost > 0 {
+		cmd.SubscriptionCost = residual
+	} else {
+		cmd.BalanceCost = residual
+	}
+	return nil
 }
 
 func (r *usageBillingRepository) claimUsageBillingKey(ctx context.Context, tx *sql.Tx, cmd *service.UsageBillingCommand) (bool, error) {

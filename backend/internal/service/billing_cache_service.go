@@ -104,6 +104,7 @@ type subscriptionCacheInvalidationPubSub interface {
 // BillingCacheService 计费缓存服务
 // 负责余额和订阅数据的缓存管理，提供高性能的计费资格检查
 type BillingCacheService struct {
+	stopCardWorker        func()
 	cache                 BillingCache
 	userRepo              UserRepository
 	subRepo               UserSubscriptionRepository
@@ -151,6 +152,9 @@ func NewBillingCacheService(
 	}
 	svc.circuitBreaker = newBillingCircuitBreaker(cfg.Billing.CircuitBreaker)
 	svc.startCacheWriteWorkers()
+	if repo := modelTokenCards(apiKeyRepo); repo != nil && cfg.RunMode != config.RunModeSimple {
+		svc.stopCardWorker = startModelTokenCardReconcileWorker(repo)
+	}
 	return svc
 }
 
@@ -158,6 +162,9 @@ func NewBillingCacheService(
 func (s *BillingCacheService) Stop() {
 	s.cacheWriteStopOnce.Do(func() {
 		s.stopped.Store(true)
+		if s.stopCardWorker != nil {
+			s.stopCardWorker()
+		}
 
 		s.cacheWriteMu.Lock()
 		ch := s.cacheWriteChan
@@ -750,7 +757,7 @@ func (s *BillingCacheService) CheckBillingEligibility(ctx context.Context, user 
 	isSubscriptionMode := group != nil && group.IsSubscriptionType() && subscription != nil
 
 	if isSubscriptionMode {
-		if err := s.checkSubscriptionEligibility(ctx, user.ID, group, subscription); err != nil {
+		if err := s.checkSubscriptionEligibility(ctx, user.ID, group, subscription); err != nil && !DeferPaymentToModelTokenCard(ctx, user.ID, err) {
 			return err
 		}
 	} else {
@@ -922,7 +929,7 @@ func (s *BillingCacheService) checkBalanceEligibility(ctx context.Context, userI
 		s.circuitBreaker.OnSuccess()
 	}
 
-	if s.balanceBelowEligibilityThreshold(balance) {
+	if s.balanceBelowEligibilityThreshold(balance) && (balance < 0 || !DeferPaymentToModelTokenCard(ctx, userID, ErrInsufficientBalance)) {
 		return ErrInsufficientBalance
 	}
 

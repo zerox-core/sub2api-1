@@ -1,0 +1,346 @@
+package repository
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/google/uuid"
+	"github.com/lib/pq"
+)
+
+type modelTokenCardRepository struct {
+	db *sql.DB
+}
+
+func (r *apiKeyRepository) ModelTokenCards() service.ModelTokenCardRepository {
+	if db, ok := r.sql.(*sql.DB); ok && db != nil {
+		return NewModelTokenCardRepository(db)
+	}
+	return nil
+}
+
+func NewModelTokenCardRepository(db *sql.DB) service.ModelTokenCardRepository {
+	return &modelTokenCardRepository{db: db}
+}
+
+// Reflect expiry on reads even when no background job has touched the card.
+// A fully reserved card is still active until its units are actually spent.
+const modelTokenCardStatus = `CASE
+	WHEN status IN ('active', 'pending_claim') AND expires_at <= NOW() THEN 'expired'
+	WHEN status = 'active' AND used_units >= total_units THEN 'exhausted'
+	ELSE status END`
+
+const modelTokenCardColumns = `id, user_id, COALESCE(title, ''), COALESCE(theme, ''),
+	COALESCE(source, ''), COALESCE(grant_operation_id, ''), model_patterns,
+	COALESCE(platforms, '[]'::jsonb), total_units, used_units, reserved_units,
+	priority, ` + modelTokenCardStatus + `, weight_policy_version, starts_at,
+	expires_at, claimed_at, revoked_at, created_by, created_at, updated_at`
+
+const modelTokenCardEligible = `user_id = $1 AND status = 'active' AND revoked_at IS NULL
+	AND (starts_at IS NULL OR starts_at <= NOW())
+	AND (expires_at IS NULL OR expires_at > NOW())
+	AND used_units + reserved_units < total_units`
+
+const modelTokenCardOrder = ` ORDER BY priority DESC, expires_at ASC NULLS LAST, id ASC`
+
+func scanModelTokenCard(row rowScanner) (*service.ModelTokenCard, error) {
+	var c service.ModelTokenCard
+	var models, platforms []byte
+	err := row.Scan(&c.ID, &c.UserID, &c.Title, &c.Theme, &c.Source, &c.GrantOperationID,
+		&models, &platforms, &c.TotalUnits, &c.UsedUnits, &c.ReservedUnits, &c.Priority,
+		&c.Status, &c.WeightPolicyVersion, &c.StartsAt, &c.ExpiresAt, &c.ClaimedAt,
+		&c.RevokedAt, &c.CreatedBy, &c.CreatedAt, &c.UpdatedAt)
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(models, &c.ModelPatterns); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(platforms, &c.Platforms); err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
+func listModelTokenCards(ctx context.Context, db dbExec, where string, args ...any) ([]*service.ModelTokenCard, error) {
+	rows, err := db.QueryContext(ctx, `SELECT `+modelTokenCardColumns+` FROM user_model_token_cards WHERE `+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	cards := make([]*service.ModelTokenCard, 0)
+	for rows.Next() {
+		card, err := scanModelTokenCard(rows)
+		if err != nil {
+			return nil, err
+		}
+		cards = append(cards, card)
+	}
+	return cards, rows.Err()
+}
+
+func insertModelTokenCard(ctx context.Context, db dbExec, c *service.ModelTokenCard) (*service.ModelTokenCard, error) {
+	if c == nil {
+		return nil, service.ErrModelTokenCardInvalid
+	}
+	op := strings.TrimSpace(c.GrantOperationID)
+	card, err := scanModelTokenCard(db.QueryRowContext(ctx, `
+		INSERT INTO user_model_token_cards
+			(user_id, title, theme, source, grant_operation_id, model_patterns, platforms,
+			 total_units, priority, status, weight_policy_version, starts_at, expires_at, created_by)
+		VALUES ($1, $2, COALESCE(NULLIF($3, ''), 'obsidian-gold'), COALESCE(NULLIF($4, ''), 'admin_grant'),
+			NULLIF($5, ''), to_jsonb($6::text[]), COALESCE(to_jsonb($7::text[]), '[]'::jsonb),
+			$8, $9, COALESCE(NULLIF($10, ''), 'active'), COALESCE(NULLIF($11, 0), 1), $12, $13, $14)
+		ON CONFLICT (grant_operation_id) WHERE grant_operation_id IS NOT NULL DO NOTHING
+		RETURNING `+modelTokenCardColumns, c.UserID, c.Title, c.Theme, c.Source, op,
+		pq.Array(c.ModelPatterns), pq.Array(c.Platforms), c.TotalUnits, c.Priority, c.Status,
+		c.WeightPolicyVersion, c.StartsAt, c.ExpiresAt, c.CreatedBy))
+	if !errors.Is(err, sql.ErrNoRows) {
+		return card, err
+	}
+
+	// A separate statement sees the winner of a concurrent insert under READ COMMITTED.
+	card, err = scanModelTokenCard(db.QueryRowContext(ctx, `SELECT `+modelTokenCardColumns+`
+		FROM user_model_token_cards WHERE grant_operation_id = $1`, op))
+	if err != nil {
+		return nil, err
+	}
+	if card.UserID != c.UserID || card.TotalUnits != c.TotalUnits ||
+		!slices.Equal(card.ModelPatterns, c.ModelPatterns) || !slices.Equal(card.Platforms, c.Platforms) {
+		return nil, service.ErrModelTokenCardGrantConflict
+	}
+	return card, nil
+}
+
+func (r *modelTokenCardRepository) CreateCard(ctx context.Context, card *service.ModelTokenCard) (*service.ModelTokenCard, error) {
+	return insertModelTokenCard(ctx, r.db, card)
+}
+
+func (r *modelTokenCardRepository) BatchCreateCards(ctx context.Context, cards []*service.ModelTokenCard) ([]*service.ModelTokenCard, error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	result := make([]*service.ModelTokenCard, 0, len(cards))
+	for _, c := range cards {
+		card, err := insertModelTokenCard(ctx, tx, c)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, card)
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func (r *modelTokenCardRepository) GetByID(ctx context.Context, cardID int64) (*service.ModelTokenCard, error) {
+	card, err := scanModelTokenCard(r.db.QueryRowContext(ctx, `SELECT `+modelTokenCardColumns+`
+		FROM user_model_token_cards WHERE id = $1`, cardID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, service.ErrModelTokenCardNotFound
+	}
+	return card, err
+}
+
+func (r *modelTokenCardRepository) ListByUser(ctx context.Context, userID int64) ([]*service.ModelTokenCard, error) {
+	return listModelTokenCards(ctx, r.db, `user_id = $1`+modelTokenCardOrder, userID)
+}
+
+func (r *modelTokenCardRepository) ListAdmin(ctx context.Context, userID int64, status string, limit, offset int) ([]*service.ModelTokenCard, int64, error) {
+	const filter = `($1::bigint = 0 OR user_id = $1) AND ($2::text = '' OR ` + modelTokenCardStatus + ` = $2)`
+	var total int64
+	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_model_token_cards WHERE `+filter, userID, status).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	cards, err := listModelTokenCards(ctx, r.db, filter+` ORDER BY id DESC LIMIT $3 OFFSET $4`, userID, status, limit, offset)
+	return cards, total, err
+}
+
+func (r *modelTokenCardRepository) ClaimCard(ctx context.Context, cardID, userID int64) (*service.ModelTokenCard, error) {
+	card, err := scanModelTokenCard(r.db.QueryRowContext(ctx, `
+		UPDATE user_model_token_cards
+		SET status = 'active', claimed_at = NOW(), starts_at = COALESCE(starts_at, NOW()), updated_at = NOW()
+		WHERE id = $1 AND user_id = $2 AND status = 'pending_claim' AND revoked_at IS NULL
+			AND (expires_at IS NULL OR expires_at > NOW())
+		RETURNING `+modelTokenCardColumns, cardID, userID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, service.ErrModelTokenCardNotClaimable
+	}
+	return card, err
+}
+
+func (r *modelTokenCardRepository) RevokeCard(ctx context.Context, cardID int64) error {
+	// Outstanding holds must remain releasable after revocation.
+	res, err := r.db.ExecContext(ctx, `UPDATE user_model_token_cards
+		SET status = 'revoked', revoked_at = COALESCE(revoked_at, NOW()), updated_at = NOW()
+		WHERE id = $1`, cardID)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err == nil && n == 0 {
+		return service.ErrModelTokenCardNotFound
+	}
+	return err
+}
+
+func (r *modelTokenCardRepository) HasPotentialActiveCardForUser(ctx context.Context, userID int64) (bool, error) {
+	var ok bool
+	err := r.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM user_model_token_cards WHERE `+modelTokenCardEligible+`)`, userID).Scan(&ok)
+	return ok, err
+}
+
+func matchingModelTokenCards(ctx context.Context, db dbExec, userID int64, model, platform string) ([]*service.ModelTokenCard, error) {
+	cards, err := listModelTokenCards(ctx, db, modelTokenCardEligible+modelTokenCardOrder, userID)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(cards, func(c *service.ModelTokenCard) bool {
+		return !service.MatchPlatform(c.Platforms, platform) || !service.MatchModelPatterns(c.ModelPatterns, model)
+	}), nil
+}
+
+func (r *modelTokenCardRepository) ListActiveMatchingCards(ctx context.Context, userID int64, model, platform string) ([]*service.ModelTokenCard, error) {
+	return matchingModelTokenCards(ctx, r.db, userID, model, platform)
+}
+
+func (r *modelTokenCardRepository) ReserveUnits(ctx context.Context, p service.ModelTokenCardReserveParams) (*service.ModelTokenCardReservationResult, error) {
+	p.EstimatedModel = strings.TrimSpace(p.EstimatedModel)
+	if p.UserID <= 0 || p.APIKeyID <= 0 || strings.TrimSpace(p.RequestID) == "" ||
+		p.EstimatedModel == "" || p.Units <= 0 || !p.ExpiresAt.After(time.Now()) {
+		return nil, service.ErrModelTokenCardInvalidReservation
+	}
+
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	// Match immutable grant scopes in Go, then lock only those cards. Re-read
+	// balances and eligibility after competing reservations have completed.
+	candidates, err := matchingModelTokenCards(ctx, tx, p.UserID, p.EstimatedModel, p.Platform)
+	if err != nil {
+		return nil, err
+	}
+	result := &service.ModelTokenCardReservationResult{}
+	if len(candidates) == 0 {
+		return result, nil
+	}
+	ids := make([]int64, len(candidates))
+	for i, card := range candidates {
+		ids[i] = card.ID
+	}
+	cards, err := listModelTokenCards(ctx, tx, modelTokenCardEligible+
+		` AND id = ANY($2::bigint[])`+modelTokenCardOrder+` FOR UPDATE`, p.UserID, pq.Array(ids))
+	if err != nil {
+		return nil, err
+	}
+	for _, card := range cards {
+		units := min(p.Units-result.ReservedUnits, card.RemainingUnits())
+		id := uuid.NewString()
+		res, err := tx.ExecContext(ctx, `
+			WITH held AS (
+				UPDATE user_model_token_cards
+				SET reserved_units = reserved_units + $1, updated_at = NOW()
+				WHERE id = $2 AND total_units - used_units - reserved_units >= $1
+					AND (expires_at IS NULL OR expires_at > clock_timestamp())
+				RETURNING id, user_id
+			)
+			INSERT INTO user_model_token_card_reservations
+				(reservation_id, card_id, user_id, api_key_id, request_id, estimated_model, reserved_units, expires_at)
+			SELECT $3, id, user_id, $4, $5, $6, $1, $7 FROM held`,
+			units, card.ID, id, p.APIKeyID, p.RequestID, p.EstimatedModel, p.ExpiresAt)
+		if err != nil {
+			return nil, err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return nil, err
+		}
+		if n == 0 {
+			continue
+		}
+		result.Reservations = append(result.Reservations, service.ModelTokenCardReservation{
+			ReservationID: id, CardID: card.ID, ReservedUnits: units,
+		})
+		result.ReservedUnits += units
+		if result.ReservedUnits == p.Units {
+			break
+		}
+	}
+	if !p.ExpiresAt.After(time.Now()) {
+		return nil, service.ErrModelTokenCardInvalidReservation
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+// Only the winner of the reserved -> released/expired transition refunds units.
+// Aggregate first: UPDATE ... FROM otherwise touches a card only once even if
+// several holds on that card expired. Lock cards in the same order as ReserveUnits.
+func (r *modelTokenCardRepository) releaseHolds(ctx context.Context, status, filter string, arg any) (int64, error) {
+	var count int64
+	err := r.db.QueryRowContext(ctx, `
+		WITH released AS (
+			UPDATE user_model_token_card_reservations
+			SET status = $1, settled_at = NOW()
+			WHERE status = 'reserved' AND `+filter+`
+			RETURNING card_id, reserved_units
+		), totals AS (
+			SELECT card_id, SUM(reserved_units)::bigint AS units FROM released GROUP BY card_id
+		), locked AS (
+			SELECT c.id, t.units FROM user_model_token_cards c JOIN totals t ON t.card_id = c.id
+			`+modelTokenCardOrder+` FOR UPDATE OF c
+		), refunded AS (
+			UPDATE user_model_token_cards c SET reserved_units = c.reserved_units - l.units, updated_at = NOW()
+			FROM locked l WHERE c.id = l.id
+		)
+		SELECT COUNT(*) FROM released`, status, arg).Scan(&count)
+	return count, err
+}
+
+func (r *modelTokenCardRepository) ReleaseReservation(ctx context.Context, reservationID string) error {
+	_, err := r.releaseHolds(ctx, "released", "reservation_id = $2", reservationID)
+	return err
+}
+
+func (r *modelTokenCardRepository) ExpireStaleReservations(ctx context.Context, now time.Time) (int64, error) {
+	return r.releaseHolds(ctx, "expired", "expires_at <= $2", now)
+}
+
+func (r *modelTokenCardRepository) ListCardLedgers(ctx context.Context, cardID, userID int64, limit, offset int) ([]*service.ModelTokenCardLedger, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT id, card_id, user_id, api_key_id, request_id, COALESCE(reservation_id, ''),
+			usage_log_id, COALESCE(requested_model, ''), COALESCE(effective_billing_model, ''),
+			units_deducted, token_breakdown, covered_cost, remaining_after, created_at
+		FROM user_model_token_card_ledgers
+		WHERE card_id = $1 AND user_id = $2 ORDER BY id DESC LIMIT $3 OFFSET $4`,
+		cardID, userID, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := make([]*service.ModelTokenCardLedger, 0)
+	for rows.Next() {
+		var l service.ModelTokenCardLedger
+		if err := rows.Scan(&l.ID, &l.CardID, &l.UserID, &l.APIKeyID, &l.RequestID, &l.ReservationID,
+			&l.UsageLogID, &l.RequestedModel, &l.EffectiveBillingModel, &l.UnitsDeducted,
+			&l.TokenBreakdown, &l.CoveredCost, &l.RemainingAfter, &l.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, &l)
+	}
+	return items, rows.Err()
+}

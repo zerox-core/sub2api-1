@@ -620,6 +620,11 @@ type UsageLog struct {
 	CacheCreationCost         float64 `json:"cache_creation_cost"`
 	CacheReadCost             float64 `json:"cache_read_cost"`
 	TotalCost                 float64 `json:"total_cost"`
+	EffectiveBillingModel     string  `json:"effective_billing_model"`
+	GrossActualCost           float64 `json:"gross_actual_cost"`
+	RewardCoveredCost         float64 `json:"reward_covered_cost"`
+	RewardUnitsUsed           int64   `json:"reward_units_used"`
+	BillingStatus             string  `json:"billing_status"`
 	ActualCost                float64 `json:"actual_cost"`
 	RateMultiplier            float64 `json:"rate_multiplier"`
 	LongContextBillingApplied bool    `json:"long_context_billing_applied"`

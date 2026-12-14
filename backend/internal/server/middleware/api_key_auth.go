@@ -17,6 +17,18 @@ import (
 
 const maxAPIKeyAuthorizationHeaderBytes = service.MaxAPIKeyCredentialBytes + 128
 
+func enableCardAdmission(c *gin.Context, keys *service.APIKeyService, userID int64) {
+	if c.Request.Method != http.MethodPost {
+		return
+	}
+	path := c.Request.URL.Path
+	if strings.HasSuffix(path, "/messages") || strings.HasSuffix(path, "/chat/completions") ||
+		strings.HasSuffix(path, "/responses") || strings.HasSuffix(path, "/responses/compact") ||
+		strings.HasSuffix(path, ":generateContent") || strings.HasSuffix(path, ":streamGenerateContent") {
+		c.Request = c.Request.WithContext(keys.WithModelTokenCardAdmission(c.Request.Context(), userID))
+	}
+}
+
 // NewAPIKeyAuthMiddleware 创建 API Key 认证中间件
 func NewAPIKeyAuthMiddleware(apiKeyService *service.APIKeyService, subscriptionService *service.SubscriptionService, cfg *config.Config) APIKeyAuthMiddleware {
 	return APIKeyAuthMiddleware(apiKeyAuthWithSubscription(apiKeyService, subscriptionService, cfg))
@@ -234,6 +246,7 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 				return
 			}
 
+			enableCardAdmission(c, apiKeyService, apiKey.User.ID)
 			// 订阅模式：验证订阅限额
 			if subscription != nil {
 				needsMaintenance, validateErr := subscriptionService.ValidateAndCheckLimits(subscription, apiKey.Group)
@@ -246,7 +259,7 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 					subscription = refreshed
 					_, validateErr = subscriptionService.ValidateAndCheckLimits(subscription, apiKey.Group)
 				}
-				if validateErr != nil {
+				if validateErr != nil && !service.DeferPaymentToModelTokenCard(c.Request.Context(), apiKey.User.ID, validateErr) {
 					code := "SUBSCRIPTION_INVALID"
 					status := 403
 					if errors.Is(validateErr, service.ErrDailyLimitExceeded) ||
@@ -260,7 +273,7 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 				}
 			} else {
 				// 非订阅模式 或 订阅模式但 subscriptionService 未注入：回退到余额检查
-				if apiKeyBalanceBelowAuthThreshold(apiKey.User.Balance, cfg) {
+				if apiKeyBalanceBelowAuthThreshold(apiKey.User.Balance, cfg) && (apiKey.User.Balance < 0 || !service.DeferPaymentToModelTokenCard(c.Request.Context(), apiKey.User.ID, service.ErrInsufficientBalance)) {
 					AbortWithError(c, 403, "INSUFFICIENT_BALANCE", "Insufficient account balance")
 					return
 				}

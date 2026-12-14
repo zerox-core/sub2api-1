@@ -241,6 +241,18 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/reward-cards',
+    name: 'RewardCards',
+    component: () => import('@/views/user/RewardCardsView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: false,
+      title: 'Reward cards',
+      titleKey: 'rewardCards.title',
+      descriptionKey: 'rewardCards.description'
+    }
+  },
+  {
     path: '/redeem',
     name: 'Redeem',
     component: () => import('@/views/user/RedeemView.vue'),
@@ -559,6 +571,18 @@ const routes: RouteRecordRaw[] = [
       title: 'Proxy Management',
       titleKey: 'admin.proxies.title',
       descriptionKey: 'admin.proxies.description'
+    }
+  },
+  {
+    path: '/admin/reward-cards',
+    name: 'AdminRewardCards',
+    component: () => import('@/views/admin/RewardCardsAdminView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'Manage reward cards',
+      titleKey: 'rewardCards.admin.title',
+      descriptionKey: 'rewardCards.admin.description'
     }
   },
   {

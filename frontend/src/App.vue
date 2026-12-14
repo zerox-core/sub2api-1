@@ -1,10 +1,16 @@
 <script setup lang="ts">
 import { RouterView, useRouter, useRoute } from 'vue-router'
-import { computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import Toast from '@/components/common/Toast.vue'
 import NavigationProgress from '@/components/common/NavigationProgress.vue'
 import AdminComplianceDialog from '@/components/admin/AdminComplianceDialog.vue'
 import { resolveRouteDocumentTitle } from '@/router/title'
+import { useI18n } from 'vue-i18n'
+import BaseDialog from '@/components/common/BaseDialog.vue'
+import RewardCardClaimModal from '@/components/rewards/RewardCardClaimModal.vue'
+import { useRewardCardsStore } from '@/stores/rewardCards'
+import { useUserNotificationsStore } from '@/stores/userNotifications'
+import type { UserNotification } from '@/api/userNotifications'
 import AnnouncementPopup from '@/components/common/AnnouncementPopup.vue'
 import { useAppStore, useAuthStore, useSubscriptionStore, useAnnouncementStore, useAdminComplianceStore, useAdminSettingsStore } from '@/stores'
 import { getSetupStatus } from '@/api/setup'
@@ -20,6 +26,61 @@ const subscriptionStore = useSubscriptionStore()
 const announcementStore = useAnnouncementStore()
 const adminComplianceStore = useAdminComplianceStore()
 const adminSettingsStore = useAdminSettingsStore()
+
+const { t } = useI18n()
+const notifications = useUserNotificationsStore()
+const rewards = useRewardCardsStore()
+const popup = ref<UserNotification | null>(null)
+const sessionUser = computed(() => authStore.isAuthenticated ? authStore.user?.id : undefined)
+
+function refreshNotifications() {
+  if (sessionUser.value && !notifications.loading) void notifications.fetchNotifications()
+}
+
+// Personal notifications have their own refresh cycle, independent of announcement throttling.
+watch(sessionUser, (id, _, onCleanup) => {
+  popup.value = null
+  notifications.reset()
+  rewards.reset()
+  if (!id) return
+  refreshNotifications()
+  const timer = window.setInterval(() => {
+    if (document.visibilityState === 'visible') refreshNotifications()
+  }, 60_000)
+  onCleanup(() => window.clearInterval(timer))
+}, { immediate: true })
+
+// Keep the displayed notification stable across polling and the claim success animation.
+watch(
+  () => notifications.currentPopup?.id,
+  () => {
+    if (notifications.currentPopup?.event_type === 'reward_card.granted') void rewards.fetchCards()
+  }
+)
+watch(
+  () => {
+    if (!sessionUser.value || adminComplianceStore.shouldShow || announcementStore.currentPopup ||
+        popup.value || rewards.claimTarget || rewards.loading) return null
+    return notifications.currentPopup
+  },
+  item => {
+    if (!item) return
+    popup.value = item
+    if (item.event_type === 'reward_card.granted') {
+      rewards.claimTarget = rewards.pendingCards.find(card => card.id === item.metadata?.card_id) ?? null
+    }
+  }
+)
+
+function closePopup() {
+  if (popup.value) void notifications.dismissPopup(popup.value.id)
+  popup.value = null
+  rewards.claimTarget = null
+}
+
+function openRewards() {
+  void router.push('/reward-cards')
+}
 
 function updateDocumentTitle() {
   const customMenuItems = [
@@ -62,6 +123,7 @@ watch(
 function onVisibilityChange() {
   if (document.visibilityState === 'visible' && authStore.isAuthenticated) {
     announcementStore.fetchAnnouncements()
+    refreshNotifications()
   }
 }
 
@@ -131,6 +193,7 @@ watch(
 router.afterEach(() => {
   if (authStore.isAuthenticated) {
     announcementStore.fetchAnnouncements()
+    refreshNotifications()
   }
 })
 
@@ -165,6 +228,19 @@ onMounted(async () => {
   <NavigationProgress />
   <RouterView />
   <Toast />
-  <AnnouncementPopup />
+  <AnnouncementPopup v-if="!popup && !rewards.claimTarget" />
+  <RewardCardClaimModal
+    v-if="rewards.claimTarget" :key="rewards.claimTarget.id"
+    :show="true" :card="rewards.claimTarget" @close="closePopup" @saved="openRewards"
+  />
+  <BaseDialog v-else-if="popup" :show="true" :title="popup.title" width="narrow" @close="closePopup">
+    <p class="whitespace-pre-wrap break-words text-sm text-gray-700 dark:text-dark-200">{{ popup.content }}</p>
+    <template #footer>
+      <button class="btn btn-secondary" @click="closePopup">{{ t('common.close') }}</button>
+      <button v-if="popup.event_type === 'reward_card.granted'" class="btn btn-primary" @click="openRewards(); closePopup()">
+        {{ t('rewardCards.title') }}
+      </button>
+    </template>
+  </BaseDialog>
   <AdminComplianceDialog />
 </template>

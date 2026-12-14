@@ -226,6 +226,9 @@
                 </div>
               </div>
             </div>
+            <span v-if="row.reward_covered_cost > 0" class="badge badge-success mt-1 whitespace-nowrap">
+              {{ t('rewardCards.covered', { amount: row.reward_covered_cost.toFixed(8) }) }}
+            </span>
             <div v-if="showAccountBilling && row.account_rate_multiplier != null" class="mt-0.5 text-[11px] text-orange-500 dark:text-orange-400">
               A ${{ accountBilled(row).toFixed(6) }}
             </div>
@@ -506,6 +509,16 @@
             <span class="text-gray-400">{{ t('usage.original') }}</span>
             <span class="font-medium text-white">${{ tooltipData?.total_cost?.toFixed(8) || '0.00000000' }}</span>
           </div>
+          <template v-if="tooltipData?.reward_covered_cost">
+            <div class="flex items-center justify-between gap-6">
+              <span class="text-gray-400">{{ t('rewardCards.grossCost') }}</span>
+              <span>${{ tooltipData.gross_actual_cost?.toFixed(8) }}</span>
+            </div>
+            <div class="flex items-center justify-between gap-6 text-emerald-300">
+              <span>{{ t('rewardCards.title') }}</span>
+              <span>−${{ tooltipData.reward_covered_cost.toFixed(8) }}</span>
+            </div>
+          </template>
           <div class="flex items-center justify-between gap-6">
             <span class="text-gray-400">{{ t('usage.userBilled') }}</span>
             <span class="font-semibold text-green-400">${{ tooltipData?.actual_cost?.toFixed(8) || '0.00000000' }}</span>

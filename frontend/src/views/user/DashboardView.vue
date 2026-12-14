@@ -4,6 +4,20 @@
       <div v-if="loading" class="flex items-center justify-center py-12"><LoadingSpinner /></div>
       <template v-else-if="stats">
         <UserDashboardStats :stats="stats" :balance="user?.balance || 0" :is-simple="authStore.isSimpleMode" :platform-quotas="platformQuotas" />
+        <router-link
+          v-if="!authStore.isSimpleMode && (rewards.activeCards.length || rewards.pendingCards.length)"
+          to="/reward-cards" class="card flex flex-wrap items-center gap-3 px-5 py-4 text-sm hover:border-primary-400"
+        >
+          <Icon name="gift" class="text-primary-500" />
+          <span class="font-semibold text-gray-900 dark:text-white">{{ t('rewardCards.title') }}</span>
+          <span v-if="rewards.activeCards.length" class="text-gray-600 dark:text-dark-300">
+            {{ t('rewardCards.available', { count: rewards.activeCards.length, tokens: remainingTokens.toLocaleString() }) }}
+          </span>
+          <span v-if="rewards.pendingCards.length" class="badge badge-warning">
+            {{ t('rewardCards.pendingCount', { count: rewards.pendingCards.length }) }}
+          </span>
+          <Icon name="chevronRight" size="sm" class="ml-auto text-gray-400" />
+        </router-link>
         <UserDashboardCharts v-model:startDate="startDate" v-model:endDate="endDate" v-model:granularity="granularity" :loading="loadingCharts" :trend="trendData" :models="modelStats" @dateRangeChange="loadCharts" @granularityChange="loadCharts" @refresh="refreshAll" />
         <div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
           <div class="lg:col-span-2"><UserDashboardRecentUsage :data="recentUsage" :loading="loadingUsage" /></div>
@@ -23,6 +37,15 @@ import type { UsageLog, TrendDataPoint, ModelStat, PlatformQuotaItem } from '@/t
 import { getMyPlatformQuotas } from '@/api/user'
 import { formatDateLocalInput } from '@/utils/format'
 
+import { useI18n } from 'vue-i18n'
+import Icon from '@/components/icons/Icon.vue'
+import { cardBalance, useRewardCardsStore } from '@/stores/rewardCards'
+
+const { t } = useI18n()
+const rewards = useRewardCardsStore()
+const remainingTokens = computed(() =>
+  rewards.activeCards.reduce((total, card) => total + cardBalance(card).remaining, 0)
+)
 const authStore = useAuthStore(); const user = computed(() => authStore.user)
 const stats = ref<UserStatsType | null>(null); const loading = ref(false); const loadingUsage = ref(false); const loadingCharts = ref(false)
 const trendData = ref<TrendDataPoint[]>([]); const modelStats = ref<ModelStat[]>([]); const recentUsage = ref<UsageLog[]>([])
@@ -34,7 +57,7 @@ const loadStats = async () => { loading.value = true; try { await authStore.refr
 const loadCharts = async () => { loadingCharts.value = true; try { const res = await Promise.all([usageAPI.getDashboardTrend({ start_date: startDate.value, end_date: endDate.value, granularity: granularity.value as any }), usageAPI.getDashboardModels({ start_date: startDate.value, end_date: endDate.value })]); trendData.value = res[0].trend || []; modelStats.value = res[1].models || [] } catch (error) { console.error('Failed to load charts:', error) } finally { loadingCharts.value = false } }
 const loadRecent = async () => { loadingUsage.value = true; try { const res = await usageAPI.getByDateRange(startDate.value, endDate.value); recentUsage.value = res.items.slice(0, 5) } catch (error) { console.error('Failed to load recent usage:', error) } finally { loadingUsage.value = false } }
 const loadPlatformQuotas = async () => { try { const data = await getMyPlatformQuotas(); platformQuotas.value = data.platform_quotas ?? [] } catch (error) { console.warn('Failed to load platform quotas:', error); platformQuotas.value = [] } }
-const refreshAll = () => { loadStats(); loadCharts(); loadRecent(); loadPlatformQuotas() }
+const refreshAll = () => { loadStats(); loadCharts(); loadRecent(); loadPlatformQuotas(); if (!authStore.isSimpleMode) void rewards.fetchCards() }
 
 onMounted(() => { refreshAll() })
 </script>

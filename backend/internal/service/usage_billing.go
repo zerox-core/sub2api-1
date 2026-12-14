@@ -37,6 +37,12 @@ type UsageBillingCommand struct {
 	ImageCount          int
 	MediaType           string
 
+	EffectiveBillingModel string
+	GrossActualCost       float64
+	RewardHold            *ModelTokenCardHold
+	RewardLog             *UsageLog
+	RewardPrices          ModelTokenCardPrices
+
 	BalanceCost         float64
 	SubscriptionCost    float64
 	APIKeyQuotaCost     float64
@@ -81,6 +87,7 @@ const UsageBillingMonetaryScale = 8
 // 在参数进入 SQL 之前量化一次，两条语句就都拿到已经落在 8 位刻度上的同一个金额，
 // 存储阶段不再发生任何舍入，delta 精确相等。
 func (c *UsageBillingCommand) quantizeMonetaryFields() {
+	c.GrossActualCost = QuantizeUsageBillingAmount(c.GrossActualCost)
 	c.BalanceCost = QuantizeUsageBillingAmount(c.BalanceCost)
 	c.SubscriptionCost = QuantizeUsageBillingAmount(c.SubscriptionCost)
 	c.APIKeyQuotaCost = QuantizeUsageBillingAmount(c.APIKeyQuotaCost)
@@ -163,6 +170,11 @@ type AccountQuotaState struct {
 }
 
 type UsageBillingApplyResult struct {
+	RewardUnitsUsed      int64
+	RewardCoveredCost    float64
+	BalanceCharged       float64
+	SubscriptionCharged  float64
+	RewardLogPersisted   bool
 	Applied              bool
 	APIKeyQuotaExhausted bool
 	NewBalance           *float64           // post-deduction balance (nil = no balance deduction)
