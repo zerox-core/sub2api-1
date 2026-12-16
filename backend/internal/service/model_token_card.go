@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"math"
 	"time"
@@ -51,10 +52,25 @@ func ComputeTokenUnits(inputTokens, outputTokens, cacheCreateTokens, cacheReadTo
 	return units
 }
 
+const rewardCardCodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+// GenerateRewardCardCode builds a readable unique card serial such as RC-2612-K8M4P2.
+func GenerateRewardCardCode(now time.Time) string {
+	var raw [6]byte
+	_, _ = rand.Read(raw[:])
+	suffix := make([]byte, len(raw))
+	for i, b := range raw {
+		suffix[i] = rewardCardCodeAlphabet[int(b)%len(rewardCardCodeAlphabet)]
+	}
+	return "RC-" + now.UTC().Format("0601") + "-" + string(suffix)
+}
+
 type ModelTokenCard struct {
 	ID                  int64      `json:"id"`
 	UserID              int64      `json:"user_id"`
 	Title               string     `json:"title"`
+	DisplayLabel        string     `json:"display_label,omitempty"`
+	CardCode            string     `json:"card_code"`
 	Theme               string     `json:"theme"`
 	Source              string     `json:"source"`
 	GrantOperationID    string     `json:"grant_operation_id,omitempty"`

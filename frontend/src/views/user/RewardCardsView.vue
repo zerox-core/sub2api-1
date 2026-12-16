@@ -7,16 +7,15 @@
       <header class="flex items-start justify-between gap-4">
         <div>
           <h1 class="text-2xl font-semibold text-gray-900 dark:text-white">{{ t('rewardCards.title') }}</h1>
-          <p class="mt-2 text-sm text-gray-500 dark:text-dark-400">
-            {{ t('rewardCards.description') }}
+          <p class="mt-2 inline-flex flex-wrap items-center gap-1.5 text-sm text-gray-500 dark:text-dark-400">
+            <span>{{ t('rewardCards.description') }}</span>
+            <ETokenGuide mode="banner" />
           </p>
         </div>
         <button class="btn btn-secondary btn-icon shrink-0" :aria-label="t('rewardCards.refresh')" :disabled="store.loading" @click="store.fetchCards()">
           <Icon name="refresh" size="md" :class="{ 'motion-safe:animate-spin': store.loading }" />
         </button>
       </header>
-
-      <ETokenGuide mode="banner" />
 
       <nav :aria-label="t('rewardCards.statusFilter')" class="flex gap-4 border-b border-gray-200 dark:border-dark-700 sm:gap-8">
         <button
@@ -77,7 +76,9 @@
                   <Icon name="x" size="md" />
                 </button>
               </div>
-              <p class="break-words font-medium">{{ ledgerCard.title }} · #{{ ledgerCard.id }}</p>
+              <p class="break-words font-medium">
+                {{ ledgerCard.title }} · <span class="font-mono text-sm">{{ ledgerCard.card_code?.trim() || ('#' + ledgerCard.id) }}</span>
+              </p>
               <p class="mt-2 break-words text-sm text-gray-500 dark:text-dark-400">
                 {{ ledgerCard.model_patterns.join(', ') }}
               </p>

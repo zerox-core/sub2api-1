@@ -64,11 +64,11 @@ func rewardRequest(t *testing.T, router *gin.Engine, method, path, body string, 
 
 func rewardCardRows(status string) *sqlmock.Rows {
 	now := time.Now()
-	return sqlmock.NewRows(strings.Fields("id user_id title theme source op model_patterns platforms total_units used_units reserved_units priority status version starts_at expires_at claimed_at revoked_at created_by created_at updated_at")).
-		AddRow(42, 7, "Gift", "cyber-cyan", "admin_grant", "", `["gpt-*"]`, `["openai"]`, 1230, 0, 0, 2, status, 1, nil, nil, nil, nil, 99, now, now)
+	return sqlmock.NewRows(strings.Fields("id user_id title display_label card_code theme source op model_patterns platforms total_units used_units reserved_units priority status version starts_at expires_at claimed_at revoked_at created_by created_at updated_at")).
+		AddRow(42, 7, "Gift", "OpenAI", "RC-2612-K8M4P2", "cyber-cyan", "admin_grant", "", `["gpt-*"]`, `["openai"]`, 1230, 0, 0, 2, status, 1, nil, nil, nil, nil, 99, now, now)
 }
 
-const rewardGrantJSON = `{"user_id":7,"title":"Gift","theme":"cyber-cyan","model_patterns":["gpt-*"],"platforms":["openai"],"total_tokens":123,"priority":2,"require_claim":true,"expires_at":null,"notify_in_app":true,"email_policy":"both"}`
+const rewardGrantJSON = `{"user_id":7,"title":"Gift","display_label":"OpenAI","theme":"cyber-cyan","model_patterns":["gpt-*"],"platforms":["openai"],"total_tokens":123,"priority":2,"require_claim":true,"expires_at":null,"notify_in_app":true,"email_policy":"both"}`
 
 func TestRewardCardGrantTransaction(t *testing.T) {
 	for _, tc := range []struct {
@@ -89,7 +89,7 @@ func TestRewardCardGrantTransaction(t *testing.T) {
 			mock.ExpectQuery("SELECT email,.*FROM users .*FOR SHARE").WithArgs(7).
 				WillReturnRows(sqlmock.NewRows([]string{"email", "emails"}).AddRow("owner@example.com", `[{"email":"extra@example.com","verified":true}]`))
 			mock.ExpectQuery("INSERT INTO user_model_token_cards").
-				WithArgs(7, "Gift", "cyber-cyan", "admin_grant", "", sqlmock.AnyArg(), sqlmock.AnyArg(), 1230, 2, tc.status, 1, nil, nil, 99).
+				WithArgs(7, "Gift", "OpenAI", sqlmock.AnyArg(), "cyber-cyan", "admin_grant", "", sqlmock.AnyArg(), sqlmock.AnyArg(), 1230, 2, tc.status, 1, nil, nil, 99).
 				WillReturnRows(rewardCardRows(tc.status))
 			mock.ExpectExec("INSERT INTO user_notifications .*jsonb_build_object.*'action','claim'").
 				WithArgs(7, "reward_card.granted", "Gift", sqlmock.AnyArg(), tc.mode, 42, "cyber-cyan", nil).
@@ -108,6 +108,8 @@ func TestRewardCardGrantTransaction(t *testing.T) {
 			mock.ExpectCommit()
 			data := rewardRequest(t, router, "POST", "/admin/reward-cards", payload, 200)
 			require.Equal(t, tc.status, data.Get("card.status").String())
+			require.Equal(t, "OpenAI", data.Get("card.display_label").String())
+			require.Equal(t, "RC-2612-K8M4P2", data.Get("card.card_code").String())
 			require.Equal(t, "1230", data.Get("card.total_units").Raw)
 			require.Equal(t, "99", data.Get("card.created_by").Raw)
 		})

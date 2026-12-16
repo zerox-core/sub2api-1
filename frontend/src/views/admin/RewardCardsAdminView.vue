@@ -75,6 +75,32 @@
               </div>
               <span class="input-hint block">{{ t('rewardCards.admin.patternHelp') }}</span>
             </div>
+            <div class="min-w-0 sm:col-span-2">
+              <label class="input-label" for="reward-card-display-label">{{ t('rewardCards.admin.displayLabel') }}</label>
+              <input
+                id="reward-card-display-label"
+                v-model.trim="form.displayLabel"
+                maxlength="80"
+                class="input"
+                :placeholder="t('rewardCards.admin.displayLabelPlaceholder')"
+              />
+              <div class="mt-1.5 flex flex-wrap gap-1.5">
+                <button
+                  v-for="label in displayLabelOptions"
+                  :key="label"
+                  type="button"
+                  :aria-pressed="form.displayLabel === label"
+                  class="max-w-full truncate rounded border px-1.5 py-0.5 text-xs transition-colors"
+                  :class="form.displayLabel === label
+                    ? 'border-primary-500 bg-primary-50 text-primary-700 dark:border-primary-400 dark:bg-primary-900/30 dark:text-primary-300'
+                    : 'border-gray-200 text-gray-700 hover:border-primary-500 hover:text-primary-600 dark:border-dark-700 dark:text-dark-300 dark:hover:border-primary-400 dark:hover:text-primary-300'"
+                  @click="form.displayLabel = form.displayLabel === label ? '' : label"
+                >
+                  {{ label }}
+                </button>
+              </div>
+              <span class="input-hint block">{{ t('rewardCards.admin.displayLabelHelp') }}</span>
+            </div>
             <label class="min-w-0">
               <span class="input-label">{{ t('rewardCards.admin.platforms') }}</span>
               <input
@@ -97,7 +123,10 @@
               <span class="input-hint block">{{ t('rewardCards.admin.priorityHelp') }}</span>
             </label>
             <div class="min-w-0">
-              <span class="input-label">{{ t('rewardCards.admin.tokens') }}</span>
+              <span class="input-label inline-flex items-center gap-1.5">
+                {{ t('rewardCards.admin.tokens') }}
+                <ETokenGuide mode="compact" />
+              </span>
               <input
                 v-model="form.tokens"
                 required
@@ -156,7 +185,6 @@
           <div class="mx-auto w-full max-w-sm space-y-5">
             <h2 class="text-sm font-medium text-gray-600 dark:text-dark-300">{{ t('rewardCards.admin.preview') }}</h2>
             <RewardCardHolographic :card="preview" />
-            <ETokenGuide mode="compact" />
             <p class="text-sm text-gray-600 dark:text-dark-300">
               {{ form.claim ? t('rewardCards.admin.afterClaim') : t('rewardCards.admin.immediate') }} · {{ form.expiry ? t('rewardCards.expiry', { date: formatDateTime(form.expiry) }) : t('rewardCards.noExpiry') }}
             </p>
@@ -197,7 +225,7 @@
               <tr v-for="card in items" :key="card.id">
                 <td>
                   <div class="max-w-52 truncate font-medium" :title="card.title">{{ card.title }}</div>
-                  <span class="font-mono text-xs text-gray-500 dark:text-dark-400">#{{ card.id }}</span>
+                  <span class="font-mono text-xs text-gray-500 dark:text-dark-400">{{ card.card_code?.trim() || ('#' + card.id) }}</span>
                 </td>
                 <td>{{ card.user_id }}</td>
                 <td class="max-w-56 truncate font-mono text-xs" :title="card.model_patterns.join(', ')">{{ card.model_patterns.join(', ') }}</td>
@@ -480,6 +508,7 @@ const tokenPresets = [
 const form = reactive({
   user: '' as number | '',
   title: '',
+  displayLabel: '',
   patterns: '',
   platforms: '',
   priority: 0,
@@ -499,6 +528,11 @@ function splitList(value: string) {
 }
 
 const selectedPatterns = computed(() => splitList(form.patterns))
+const displayLabelOptions = computed(() => {
+  const providers = ['OpenAI', 'Anthropic', 'Gemini', 'DeepSeek']
+  const labels = selectedPatterns.value.filter(p => p !== '*' && p.length <= 80)
+  return [...new Set([...providers, ...labels])]
+})
 
 function removePattern(pattern: string) {
   form.patterns = selectedPatterns.value.filter(p => p !== pattern).join(', ')
@@ -521,6 +555,7 @@ const preview = computed<ModelTokenCard>(() => ({
   id: 0,
   user_id: form.user || 0,
   title: form.title || t('rewardCards.admin.defaultName'),
+  display_label: form.displayLabel || undefined,
   theme: form.theme,
   model_patterns: form.patterns.trim() ? splitList(form.patterns) : [t('rewardCards.admin.placeholder')],
   platforms: splitList(form.platforms),
@@ -554,6 +589,7 @@ async function grant() {
     const { card } = await rewardCardsAPI.grant({
       user_id: Number(form.user),
       title: form.title,
+      display_label: form.displayLabel || undefined,
       theme: form.theme,
       model_patterns: patterns,
       platforms: splitList(form.platforms),

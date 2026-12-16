@@ -36,7 +36,9 @@ const modelTokenCardStatus = `CASE
 	WHEN status = 'active' AND used_units >= total_units THEN 'exhausted'
 	ELSE status END`
 
-const modelTokenCardColumns = `id, user_id, COALESCE(title, ''), COALESCE(theme, ''),
+const modelTokenCardColumns = `id, user_id, COALESCE(title, ''), COALESCE(display_label, ''),
+	COALESCE(NULLIF(card_code, ''), 'RC-' || TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYMM') || '-' || LPAD(id::text, GREATEST(6, LENGTH(id::text)), '0')),
+	COALESCE(theme, ''),
 	COALESCE(source, ''), COALESCE(grant_operation_id, ''), model_patterns,
 	COALESCE(platforms, '[]'::jsonb), total_units, used_units, reserved_units,
 	priority, ` + modelTokenCardStatus + `, weight_policy_version, starts_at,
@@ -52,7 +54,7 @@ const modelTokenCardOrder = ` ORDER BY priority DESC, expires_at ASC NULLS LAST,
 func scanModelTokenCard(row rowScanner) (*service.ModelTokenCard, error) {
 	var c service.ModelTokenCard
 	var models, platforms []byte
-	err := row.Scan(&c.ID, &c.UserID, &c.Title, &c.Theme, &c.Source, &c.GrantOperationID,
+	err := row.Scan(&c.ID, &c.UserID, &c.Title, &c.DisplayLabel, &c.CardCode, &c.Theme, &c.Source, &c.GrantOperationID,
 		&models, &platforms, &c.TotalUnits, &c.UsedUnits, &c.ReservedUnits, &c.Priority,
 		&c.Status, &c.WeightPolicyVersion, &c.StartsAt, &c.ExpiresAt, &c.ClaimedAt,
 		&c.RevokedAt, &c.CreatedBy, &c.CreatedAt, &c.UpdatedAt)
@@ -92,13 +94,13 @@ func insertModelTokenCard(ctx context.Context, db dbExec, c *service.ModelTokenC
 	op := strings.TrimSpace(c.GrantOperationID)
 	card, err := scanModelTokenCard(db.QueryRowContext(ctx, `
 		INSERT INTO user_model_token_cards
-			(user_id, title, theme, source, grant_operation_id, model_patterns, platforms,
+			(user_id, title, display_label, card_code, theme, source, grant_operation_id, model_patterns, platforms,
 			 total_units, priority, status, weight_policy_version, starts_at, expires_at, created_by)
-		VALUES ($1, $2, COALESCE(NULLIF($3, ''), 'obsidian-gold'), COALESCE(NULLIF($4, ''), 'admin_grant'),
-			NULLIF($5, ''), to_jsonb($6::text[]), COALESCE(to_jsonb($7::text[]), '[]'::jsonb),
-			$8, $9, COALESCE(NULLIF($10, ''), 'active'), COALESCE(NULLIF($11, 0), 1), $12, $13, $14)
+		VALUES ($1, $2, $3, NULLIF($4, ''), COALESCE(NULLIF($5, ''), 'obsidian-gold'), COALESCE(NULLIF($6, ''), 'admin_grant'),
+			NULLIF($7, ''), to_jsonb($8::text[]), COALESCE(to_jsonb($9::text[]), '[]'::jsonb),
+			$10, $11, COALESCE(NULLIF($12, ''), 'active'), COALESCE(NULLIF($13, 0), 1), $14, $15, $16)
 		ON CONFLICT (grant_operation_id) WHERE grant_operation_id IS NOT NULL DO NOTHING
-		RETURNING `+modelTokenCardColumns, c.UserID, c.Title, c.Theme, c.Source, op,
+		RETURNING `+modelTokenCardColumns, c.UserID, c.Title, c.DisplayLabel, c.CardCode, c.Theme, c.Source, op,
 		pq.Array(c.ModelPatterns), pq.Array(c.Platforms), c.TotalUnits, c.Priority, c.Status,
 		c.WeightPolicyVersion, c.StartsAt, c.ExpiresAt, c.CreatedBy))
 	if !errors.Is(err, sql.ErrNoRows) {

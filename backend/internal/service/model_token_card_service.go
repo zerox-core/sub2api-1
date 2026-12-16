@@ -23,9 +23,14 @@ func prepareModelTokenCard(input *ModelTokenCard, now time.Time) (*ModelTokenCar
 	}
 	c := *input
 	c.Title = strings.TrimSpace(c.Title)
+	c.DisplayLabel = strings.TrimSpace(c.DisplayLabel)
+	c.CardCode = strings.TrimSpace(c.CardCode)
 	c.Theme = strings.TrimSpace(c.Theme)
 	c.Source = strings.TrimSpace(c.Source)
 	c.GrantOperationID = strings.TrimSpace(c.GrantOperationID)
+	if c.CardCode == "" {
+		c.CardCode = GenerateRewardCardCode(now)
+	}
 	if c.Theme == "" {
 		c.Theme = "obsidian-gold"
 	}
@@ -41,7 +46,8 @@ func prepareModelTokenCard(input *ModelTokenCard, now time.Time) (*ModelTokenCar
 	if c.Status != ModelTokenCardStatusActive && c.Status != ModelTokenCardStatusPendingClaim {
 		return nil, ErrModelTokenCardInvalidStatus
 	}
-	if utf8.RuneCountInString(c.Title) > 160 || utf8.RuneCountInString(c.Theme) > 32 ||
+	if utf8.RuneCountInString(c.Title) > 160 || utf8.RuneCountInString(c.DisplayLabel) > 80 ||
+		utf8.RuneCountInString(c.CardCode) > 32 || utf8.RuneCountInString(c.Theme) > 32 ||
 		utf8.RuneCountInString(c.Source) > 32 || utf8.RuneCountInString(c.GrantOperationID) > 128 ||
 		c.WeightPolicyVersion != 1 || !isJSONTimeInRange(c.StartsAt) || !isJSONTimeInRange(c.ExpiresAt) ||
 		(c.ExpiresAt != nil && (!c.ExpiresAt.After(now) || (c.StartsAt != nil && !c.StartsAt.Before(*c.ExpiresAt)))) {

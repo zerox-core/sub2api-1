@@ -50,6 +50,7 @@ export interface ModelTokenCardLedger {
 export interface GrantRewardCardRequest {
   user_id: number
   title: string
+  display_label?: string
   theme: RewardCardTheme
   model_patterns: string[]
   platforms: string[]

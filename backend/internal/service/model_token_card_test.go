@@ -83,15 +83,20 @@ func modelTokenCardService(t *testing.T) (*service.ModelTokenCardService, sqlmoc
 }
 
 func modelTokenCardRows() *sqlmock.Rows {
-	return sqlmock.NewRows(strings.Fields(`id user_id title theme source grant_operation_id model_patterns platforms
+	return sqlmock.NewRows(strings.Fields(`id user_id title display_label card_code theme source grant_operation_id model_patterns platforms
 		total_units used_units reserved_units priority status weight_policy_version starts_at expires_at
 		claimed_at revoked_at created_by created_at updated_at`))
 }
 
 func addModelTokenCard(rows *sqlmock.Rows, id, reserved int64) *sqlmock.Rows {
 	now := time.Now()
-	return rows.AddRow(id, 42, "Reward", "obsidian-gold", "admin_grant", "op", `["gpt-*"]`, `[]`,
+	return rows.AddRow(id, 42, "Reward", "", "RC-2612-000007", "obsidian-gold", "admin_grant", "op", `["gpt-*"]`, `[]`,
 		100, 0, reserved, 0, "active", 1, now, nil, now, nil, nil, now, now)
+}
+
+func TestModelTokenCardCodeUTCAndAlphabet(t *testing.T) {
+	now := time.Date(2027, time.January, 1, 1, 0, 0, 0, time.FixedZone("UTC+8", 8*60*60))
+	require.Regexp(t, "^RC-2612-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$", service.GenerateRewardCardCode(now))
 }
 
 func TestModelTokenCardServiceValidation(t *testing.T) {
@@ -109,6 +114,8 @@ func TestModelTokenCardServiceValidation(t *testing.T) {
 		func(c *service.ModelTokenCard) { c.TotalUnits = 0 },
 		func(c *service.ModelTokenCard) { c.UserID = 0 },
 		func(c *service.ModelTokenCard) { c.ReservedUnits = 1 },
+		func(c *service.ModelTokenCard) { c.DisplayLabel = strings.Repeat("卡", 81) },
+		func(c *service.ModelTokenCard) { c.CardCode = strings.Repeat("A", 33) },
 		func(c *service.ModelTokenCard) { c.ExpiresAt = &past },
 		func(c *service.ModelTokenCard) { c.ModelPatterns = nil },
 		func(c *service.ModelTokenCard) { c.ModelPatterns = []string{"gpt-*a"} },
@@ -133,7 +140,7 @@ func TestModelTokenCardGrantReplay(t *testing.T) {
 	for _, userID := range []int64{42, 43} {
 		card.UserID = userID
 		mock.ExpectQuery(regexp.QuoteMeta("ON CONFLICT (grant_operation_id) WHERE grant_operation_id IS NOT NULL DO NOTHING")).
-			WithArgs(userID, "Reward", "obsidian-gold", "admin_grant", "op", sqlmock.AnyArg(), sqlmock.AnyArg(),
+			WithArgs(userID, "Reward", "", sqlmock.AnyArg(), "obsidian-gold", "admin_grant", "op", sqlmock.AnyArg(), sqlmock.AnyArg(),
 				100, 0, "active", 1, nil, nil, nil).WillReturnRows(modelTokenCardRows())
 		mock.ExpectQuery("WHERE grant_operation_id = ").WithArgs("op").WillReturnRows(addModelTokenCard(modelTokenCardRows(), 7, 0))
 		got, err := s.CreateCard(t.Context(), card)

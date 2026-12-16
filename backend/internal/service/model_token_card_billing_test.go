@@ -379,7 +379,7 @@ func TestRewardPostgresContention(t *testing.T) {
  upstream_endpoint text,cache_ttl_overridden boolean,long_context_billing_applied boolean,channel_id bigint,model_mapping_chain text,billing_tier text,
  billing_mode text,account_stats_cost numeric,upstream_request_id text,session_id text,native_compaction_v2 boolean,created_at timestamptz,
  unique(request_id,api_key_id));`)
-	for _, file := range []string{"243_add_model_token_cards.sql", "244_add_reward_usage_log_fields.sql"} {
+	for _, file := range []string{"243_add_model_token_cards.sql", "244_add_reward_usage_log_fields.sql", "247_reconcile_reward_card_display_and_code.sql"} {
 		sqlBytes, e := os.ReadFile("../../migrations/" + file)
 		require.NoError(t, e)
 		exec(string(sqlBytes))

@@ -43,6 +43,7 @@ func (h *RewardCardHandler) List(c *gin.Context) {
 type grantRewardCardRequest struct {
 	UserID        int64      `json:"user_id" binding:"gt=0"`
 	Title         string     `json:"title" binding:"required"`
+	DisplayLabel  string     `json:"display_label"`
 	Theme         string     `json:"theme"`
 	ModelPatterns []string   `json:"model_patterns"`
 	Platforms     []string   `json:"platforms"`
@@ -66,7 +67,7 @@ func (h *RewardCardHandler) Grant(c *gin.Context) {
 		return
 	}
 	card, err := h.cards.Grant(c.Request.Context(), &service.ModelTokenCard{
-		UserID: req.UserID, Title: req.Title, Theme: req.Theme, ModelPatterns: req.ModelPatterns, Platforms: req.Platforms,
+		UserID: req.UserID, Title: req.Title, DisplayLabel: req.DisplayLabel, Theme: req.Theme, ModelPatterns: req.ModelPatterns, Platforms: req.Platforms,
 		Priority: req.Priority, ExpiresAt: req.ExpiresAt, CreatedBy: &subject.UserID,
 	}, req.TotalTokens, req.RequireClaim, req.NotifyInApp, req.EmailPolicy)
 	if response.ErrorFrom(c, err) {
