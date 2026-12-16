@@ -3,6 +3,7 @@ import { resolve } from 'path'
 import vue from '@vitejs/plugin-vue'
 
 export default defineConfig({
+  cacheDir: '.vite',
   plugins: [vue()],
   resolve: {
     alias: {

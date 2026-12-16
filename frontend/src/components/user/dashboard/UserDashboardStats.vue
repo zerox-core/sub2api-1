@@ -133,21 +133,21 @@
   </div>
 
   <!-- Row 3: Per-platform breakdown -->
-  <div v-if="!isSimple && platformCards.length > 0" class="card p-4">
+  <div v-if="!isSimple && platformCards.length > 0" class="platform-breakdown" :class="{ single: platformCards.length === 1 }">
     <div class="mb-3 flex items-center justify-between">
       <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('dashboard.platformBreakdown') }}</h3>
       <span class="text-xs text-gray-500 dark:text-gray-400">
         {{ t('dashboard.platformCount', { count: platformCount }) }}
       </span>
     </div>
-    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <div class="platform-grid">
       <div
         v-for="item in platformCards"
         :key="item.platform"
         data-testid="platform-card"
         :data-platform="item.platform"
         :class="[
-          'rounded-lg border p-3',
+          'card p-5',
           item.isOther
             ? 'border-dashed border-gray-300 bg-gray-50 dark:border-dark-500 dark:bg-dark-700/30'
             : 'border-gray-200 dark:border-dark-600'
@@ -161,7 +161,7 @@
             ${{ formatCost(item.total_actual_cost) }}
           </span>
         </div>
-        <div class="mt-2 space-y-1 text-xs">
+        <div class="platform-values mt-2 space-y-1 text-xs">
           <div class="flex items-center justify-between">
             <span class="text-gray-500 dark:text-gray-400">{{ t('dashboard.todayCost') }}</span>
             <span class="font-mono text-gray-900 dark:text-white">${{ formatCost(item.today_actual_cost) }}</span>
@@ -223,6 +223,36 @@
     </div>
   </div>
 </template>
+
+<style scoped>
+.platform-breakdown { container-type: inline-size; }
+.platform-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr));
+}
+.platform-grid > .card { min-width: 0; overflow-wrap: anywhere; }
+@container (min-width: 660px) {
+  .single .card {
+    display: grid;
+    grid-template-columns: 1fr 3fr;
+    align-items: center;
+    column-gap: 24px;
+  }
+  .single .platform-values {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin: 0;
+    gap: 24px;
+  }
+  .single .platform-values > div {
+    margin: 0;
+    padding-left: 24px;
+    border-left: 1px solid var(--line);
+  }
+  .single .card > :nth-child(3) { grid-column: 1 / -1; }
+}
+</style>
 
 <script setup lang="ts">
 import { computed } from 'vue'

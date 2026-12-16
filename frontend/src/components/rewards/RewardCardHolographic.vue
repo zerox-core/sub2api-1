@@ -19,7 +19,7 @@
         <div class="details relative flex h-full flex-col justify-between">
           <div class="flex items-center gap-[3cqw]">
             <span class="grid h-[10cqw] w-[10cqw] shrink-0 place-items-center rounded-[3cqw] bg-white/95 text-black">
-              <ModelIcon :model="models[0]" size="6.8cqw" />
+              <ModelIcon :model="displayBadge" size="6.8cqw" />
             </span>
             <h3 class="min-w-0 flex-1 truncate text-[length:4.7cqw] font-semibold" :title="card.title">
               {{ card.title }}
@@ -30,14 +30,14 @@
             </span>
           </div>
           <div class="flex gap-[1.5cqw]" :title="models.join(' · ')">
-            <span v-for="model in models.slice(0, 2)" :key="model" class="truncate rounded-md border border-white/15 bg-black/25 px-[2cqw] py-[0.6cqw] font-mono">
-              {{ model }}
+            <span class="max-w-full truncate rounded-md border border-white/15 bg-black/25 px-[2cqw] py-[0.6cqw] font-mono">
+              {{ displayBadge }}
             </span>
-            <span v-if="models.length > 2" class="shrink-0 self-center">+{{ models.length - 2 }}</span>
           </div>
           <div class="tabular-nums">
-            <div class="mb-[1cqw] flex items-center gap-2 text-white/80">
-              {{ status === 'pending_claim' ? t('rewardCards.credit') : t('rewardCards.remaining') }} · Tokens
+            <div class="mb-[1cqw] flex items-center gap-1.5 text-white/80">
+              <span>{{ status === 'pending_claim' ? t('rewardCards.credit') : t('rewardCards.remaining') }} · {{ t('rewardCards.etoken.unit') }}</span>
+              <ETokenGuide light />
               <span v-if="low" class="text-amber-300">{{ t('rewardCards.low') }}</span>
             </div>
             <div class="flex items-baseline gap-[2cqw] whitespace-nowrap leading-none">
@@ -58,8 +58,8 @@
             <span class="flex items-center gap-1" :title="formatDateTime(card.expires_at)">
               <Icon name="clock" size="xs" /> {{ expiry }}
             </span>
-            <span class="truncate font-mono tracking-[0.15em] opacity-80">
-              {{ card.id ? '#' + String(card.id).padStart(6, '0') : 'PREVIEW' }}
+            <span class="truncate font-mono tracking-[0.12em] opacity-85" :title="cardSerial">
+              {{ cardSerial }}
             </span>
           </footer>
         </div>
@@ -79,12 +79,20 @@ import type { ModelTokenCard } from '@/api/rewardCards'
 import { cardBalance, cardStatus, cardStatusLabels, useCardClock } from '@/stores/rewardCards'
 import ModelIcon from '@/components/common/ModelIcon.vue'
 import Icon from '@/components/icons/Icon.vue'
+import ETokenGuide from './ETokenGuide.vue'
 import { formatDateTime } from '@/utils/format'
 
 const { t } = useI18n()
 const props = defineProps<{ card: ModelTokenCard }>()
 const now = useCardClock()
 const models = computed(() => props.card.model_patterns?.length ? props.card.model_patterns : [t('rewardCards.allModels')])
+const displayBadge = computed(() => props.card.display_label?.trim() || models.value[0])
+const cardSerial = computed(() => {
+  if (props.card.card_code?.trim()) return props.card.card_code.trim()
+  const d = props.card.created_at ? new Date(props.card.created_at) : new Date()
+  const ym = String(d.getUTCFullYear()).slice(-2) + String(d.getUTCMonth() + 1).padStart(2, '0')
+  return props.card.id ? `RC-${ym}-${String(props.card.id).padStart(6, '0')}` : `RC-${ym}-XXXXXX`
+})
 const balance = computed(() => cardBalance(props.card))
 const numberSize = computed(() => {
   const digits = balance.value.total.toLocaleString().length

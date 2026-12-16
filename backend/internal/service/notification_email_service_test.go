@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -307,10 +308,24 @@ func TestNotificationEmailFallbackClassification(t *testing.T) {
 	require.False(t, shouldFallbackNotificationEmail(nil))
 }
 
+type queueLocaleCache struct {
+	EmailCache
+	code string
+}
+
+func (*queueLocaleCache) ReserveVerificationCodeCooldown(context.Context, string, time.Duration) (bool, error) {
+	return true, nil
+}
+
+func (c *queueLocaleCache) SetVerificationCode(_ context.Context, _ string, data *VerificationCodeData, _ time.Duration) error {
+	c.code = data.Code
+	return nil
+}
+
 func TestEmailQueueTasksPreserveLocaleHints(t *testing.T) {
 	// EnqueueVerifyCode now reserves the cooldown slot and persists the code
 	// synchronously, so the queue needs a real email service backed by a cache.
-	cache := &emailCacheStub{}
+	cache := &queueLocaleCache{}
 	emailSvc := NewEmailService(nil, cache)
 	queue := &EmailQueueService{emailService: emailSvc, taskChan: make(chan EmailTask, 2)}
 
@@ -321,6 +336,7 @@ func TestEmailQueueTasksPreserveLocaleHints(t *testing.T) {
 	require.Equal(t, TaskTypeVerifyCode, verifyTask.TaskType)
 	require.Equal(t, "zh-CN", verifyTask.Locale)
 	require.NotEmpty(t, verifyTask.VerifyCode, "queued task must carry the code already stored in cache")
+	require.Equal(t, cache.code, verifyTask.VerifyCode)
 
 	resetTask := <-queue.taskChan
 	require.Equal(t, TaskTypePasswordReset, resetTask.TaskType)

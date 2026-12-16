@@ -56,6 +56,7 @@ type Handlers struct {
 	Subscription     *SubscriptionHandler
 	Announcement     *AnnouncementHandler
 	RewardCard       *RewardCardHandler
+	PortalEcosystem  *PortalEcosystemHandler
 	UserNotification *UserNotificationHandler
 	ChannelMonitor   *ChannelMonitorUserHandler
 	ChannelMonitorV2 *ChannelMonitorV2Handler

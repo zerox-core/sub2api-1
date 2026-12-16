@@ -189,7 +189,19 @@ const routes: RouteRecordRaw[] = [
   // ==================== User Routes ====================
   {
     path: '/',
-    redirect: '/home'
+    redirect: import.meta.env.VITE_MOCK_API === '1' ? '/portal' : '/home'
+  },
+  {
+    path: '/portal',
+    name: 'Portal',
+    component: () => import('@/views/user/PortalView.vue'),
+    meta: { requiresAuth: true, title: 'Portal', titleKey: 'portal.home' }
+  },
+  {
+    path: '/community',
+    name: 'Community',
+    component: () => import('@/views/user/CommunityView.vue'),
+    meta: { requiresAuth: true, title: 'Community', titleKey: 'portal.community' }
   },
   {
     path: '/dashboard',
@@ -239,6 +251,30 @@ const routes: RouteRecordRaw[] = [
       titleKey: 'usage.title',
       descriptionKey: 'usage.description'
     }
+  },
+  {
+    path: '/market',
+    name: 'Market',
+    component: () => import('@/views/user/MarketView.vue'),
+    meta: { requiresAuth: true, title: 'Market', titleKey: 'assets.market' }
+  },
+  {
+    path: '/market/:sku',
+    name: 'MarketSku',
+    component: () => import('@/views/user/MarketSkuView.vue'),
+    meta: { requiresAuth: true, title: 'Market Terminal', titleKey: 'assets.market' }
+  },
+  {
+    path: '/console/market',
+    name: 'ConsoleMarket',
+    component: () => import('@/views/user/MarketView.vue'),
+    meta: { requiresAuth: true, title: 'Market', titleKey: 'assets.market', consoleShell: true }
+  },
+  {
+    path: '/community-pool',
+    name: 'CommunityPool',
+    component: () => import('@/views/user/CommunityPoolView.vue'),
+    meta: { requiresAuth: true, title: '管理自组', titleKey: 'assets.pool' }
   },
   {
     path: '/reward-cards',

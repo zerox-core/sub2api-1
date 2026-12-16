@@ -27,6 +27,10 @@ export const apiClient: AxiosInstance = axios.create({
   }
 })
 
+if (import.meta.env.VITE_MOCK_API === '1') {
+  apiClient.defaults.adapter = async config => (await import('@/mock/adapter')).mockAdapter(config)
+}
+
 // ==================== Request Interceptor ====================
 
 // Get user's timezone

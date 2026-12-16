@@ -427,6 +427,86 @@ func TestFrontendServer_ServeIndexHTML(t *testing.T) {
 	})
 }
 
+func TestFrontendServer_HomeTitleIsolatedFromSharedCache(t *testing.T) {
+	const homeTitle = "<title>ZeroX Core</title>"
+	const otherTitle = "<title>Private API &amp; Tools - AI API Gateway</title>"
+	for _, paths := range [][]string{{"/home", "/dashboard"}, {"/dashboard", "/home"}} {
+		t.Run("first="+paths[0], func(t *testing.T) {
+			provider := &mockSettingsProvider{settings: map[string]string{
+				"site_name": "Private API & Tools",
+				"site_logo": "/configured-logo.svg",
+			}}
+			server, err := NewFrontendServer(provider)
+			require.NoError(t, err)
+			router := gin.New()
+			router.Use(server.Middleware())
+			request := func(path, etag string) *httptest.ResponseRecorder {
+				w := httptest.NewRecorder()
+				req := httptest.NewRequest(http.MethodGet, path, nil)
+				req.Header.Set("If-None-Match", etag)
+				router.ServeHTTP(w, req)
+				return w
+			}
+			assertTitle := func(path string, w *httptest.ResponseRecorder) {
+				t.Helper()
+				require.Equal(t, http.StatusOK, w.Code)
+				if path == "/home" || path == "/home/" {
+					assert.Contains(t, w.Body.String(), homeTitle)
+					assert.NotContains(t, w.Body.String(), otherTitle)
+				} else {
+					assert.Contains(t, w.Body.String(), otherTitle)
+				}
+				assert.Contains(t, w.Body.String(), "window.__APP_CONFIG__=")
+				assert.Contains(t, w.Body.String(), `href="/configured-logo.svg"`)
+			}
+
+			first := request(paths[0], "")
+			assertTitle(paths[0], first)
+			firstETag := first.Header().Get("ETag")
+			require.NotEmpty(t, firstETag)
+
+			second := request(paths[1], firstETag)
+			assertTitle(paths[1], second)
+			secondETag := second.Header().Get("ETag")
+			require.NotEmpty(t, secondETag)
+			assert.NotEqual(t, firstETag, secondETag)
+			assert.Equal(t, http.StatusNotModified, request(paths[0], firstETag).Code)
+			assert.Equal(t, http.StatusNotModified, request(paths[1], secondETag).Code)
+
+			assertTitle("/home/", request("/home/", ""))
+			assert.Equal(t, 1, provider.called)
+		})
+	}
+}
+
+func TestFrontendServer_HomeTitleFallback(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		provider *mockSettingsProvider
+	}{
+		{name: "settings error", provider: &mockSettingsProvider{err: context.DeadlineExceeded}},
+		{name: "invalid settings", provider: &mockSettingsProvider{settings: make(chan int)}},
+		{name: "legacy"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			router := gin.New()
+			if tc.provider == nil {
+				router.Use(ServeEmbeddedFrontend())
+			} else {
+				server, err := NewFrontendServer(tc.provider)
+				require.NoError(t, err)
+				router.Use(server.Middleware())
+			}
+			for _, path := range []string{"/home", "/home/"} {
+				w := httptest.NewRecorder()
+				router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+				require.Equal(t, http.StatusOK, w.Code)
+				assert.Contains(t, w.Body.String(), "<title>ZeroX Core</title>")
+			}
+		})
+	}
+}
+
 func TestFrontendServer_InvalidateCache(t *testing.T) {
 	t.Run("invalidates_cache", func(t *testing.T) {
 		provider := &mockSettingsProvider{

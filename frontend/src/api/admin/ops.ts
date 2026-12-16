@@ -514,6 +514,10 @@ export const OPS_WS_CLOSE_CODES = {
 const OPS_WS_BASE_PROTOCOL = 'sub2api-admin'
 
 export function subscribeQPS(onMessage: (data: any) => void, options: SubscribeQPSOptions = {}): () => void {
+  if (import.meta.env.VITE_MOCK_API === '1') {
+    const timer = window.setInterval(() => onMessage({ qps: 2, timestamp: Date.now() }), 5000)
+    return () => clearInterval(timer)
+  }
   let ws: WebSocket | null = null
   let reconnectAttempts = 0
   const maxReconnectAttempts = Number.isFinite(options.maxReconnectAttempts as number)

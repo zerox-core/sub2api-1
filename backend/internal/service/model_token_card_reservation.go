@@ -125,6 +125,11 @@ func (h *ModelTokenCardHold) release() {
 	})
 }
 
+// RewardCardMaxReserveUnits caps each in-flight reservation at 0.1M eToken
+// (100,000 eToken = 1,000,000 units) so a single large-context request does
+// not temporarily lock the entire remaining balance of a reward card.
+const RewardCardMaxReserveUnits int64 = 100_000 * RewardUnitsPerToken
+
 // ReserveModelTokenCard returns whether the ordinary balance hold is covered.
 // The output bound must be explicit for card-only traffic. For funded requests
 // without a cap use the inflight default and charge any overage normally.
@@ -144,9 +149,12 @@ func ReserveModelTokenCard(ctx context.Context, key *APIKey, model, platform str
 	if output <= 0 {
 		output = defaultInflightDefaultMaxTokens
 	}
-	// Do not use the average bytes/token or configured estimate caps for an
-	// unfunded request. Count each input byte plus the output limit at full weight.
+	// Cap per-request pre-reservation at 0.1M eToken; settlement draws any
+	// additional actual usage from the card's remaining active balance.
 	units := ComputeTokenUnits(int64(req.BodyBytes), int64(output), 0, 0)
+	if units > RewardCardMaxReserveUnits {
+		units = RewardCardMaxReserveUnits
+	}
 	id := resolveUsageBillingRequestID(ctx, "")
 	if len(id) > 128 {
 		id = "reward:" + HashUsageRequestPayload([]byte(id))

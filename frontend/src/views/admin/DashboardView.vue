@@ -1,6 +1,6 @@
 <template>
   <AppLayout>
-    <div class="space-y-6">
+    <div class="dashboard space-y-5">
       <!-- Loading State -->
       <div v-if="loading" class="flex items-center justify-center py-12">
         <LoadingSpinner />
@@ -216,7 +216,8 @@
           </div>
         </div>
 
-        <!-- Quick Actions -->
+        <WidgetGrid admin>
+          <template #actions>
         <div class="card p-4">
           <div class="mb-3 flex items-center justify-between">
             <h2 class="text-sm font-semibold text-gray-900 dark:text-white">
@@ -264,8 +265,8 @@
           </div>
         </div>
 
-        <!-- Charts Section -->
-        <div class="space-y-6">
+          </template>
+          <template #filters>
           <!-- Date Range Filter -->
           <div class="card p-4">
             <div class="flex flex-wrap items-center gap-4">
@@ -297,8 +298,8 @@
             </div>
           </div>
 
-          <!-- Charts Grid -->
-          <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          </template>
+          <template #models>
             <ModelDistributionChart
               :model-stats="modelStats"
               :enable-ranking-view="true"
@@ -313,10 +314,11 @@
               :end-date="endDate"
               @ranking-click="goToUserUsage"
             />
+          </template>
+          <template #trend>
             <TokenUsageTrend :trend-data="trendData" :loading="chartsLoading" />
-          </div>
-
-          <!-- User Usage Trend (Full Width) -->
+          </template>
+          <template #users>
           <div class="card p-4">
             <div class="mb-4 flex items-center justify-between gap-3">
               <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.dashboard.recentUsage') }} (Top 12)</h3>
@@ -341,14 +343,17 @@
               </div>
             </div>
           </div>
-        </div>
+          </template>
+        </WidgetGrid>
       </template>
     </div>
   </AppLayout>
 </template>
 
 <script setup lang="ts">
+import WidgetGrid from '@/components/dashboard/WidgetGrid.vue'
 import { ref, computed, onMounted } from 'vue'
+import { isDark as isDarkMode } from '@/composables/useTheme'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useAppStore } from '@/stores/app'
@@ -445,9 +450,6 @@ const granularityOptions = computed(() => [
 ])
 
 // Dark mode detection
-const isDarkMode = computed(() => {
-  return document.documentElement.classList.contains('dark')
-})
 
 // Chart colors
 const chartColors = computed(() => ({

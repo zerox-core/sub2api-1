@@ -8,6 +8,8 @@ export interface ModelTokenCard {
   id: number
   user_id: number
   title: string
+  display_label?: string
+  card_code?: string
   theme: RewardCardTheme
   source?: string
   grant_operation_id?: string

@@ -11,7 +11,7 @@ import (
 
 const (
 	RewardUnitsPerToken          = 10
-	RewardUnitsPerCacheReadToken = 1
+	RewardUnitsPerCacheReadToken = 2
 
 	ModelTokenCardStatusPendingClaim = "pending_claim"
 	ModelTokenCardStatusActive       = "active"
@@ -34,6 +34,9 @@ var (
 func ComputeTokenUnits(inputTokens, outputTokens, cacheCreateTokens, cacheReadTokens int64) int64 {
 	var units int64
 	if cacheReadTokens > 0 {
+		if cacheReadTokens > math.MaxInt64/RewardUnitsPerCacheReadToken {
+			return math.MaxInt64
+		}
 		units = cacheReadTokens * RewardUnitsPerCacheReadToken
 	}
 	for _, tokens := range [...]int64{inputTokens, outputTokens, cacheCreateTokens} {

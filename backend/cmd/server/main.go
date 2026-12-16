@@ -155,6 +155,10 @@ func runMainServer() {
 	defer app.Cleanup()
 	stopRewardNotifications := app.RewardNotifications.Start()
 	defer stopRewardNotifications()
+	if app.PortalEcosystemWorker != nil {
+		app.PortalEcosystemWorker.Start()
+		defer app.PortalEcosystemWorker.Stop()
+	}
 	if app.PluginManager != nil {
 		if err := app.PluginManager.Start(context.Background()); err != nil {
 			log.Printf("Plugin manager started in degraded state: %v", err)

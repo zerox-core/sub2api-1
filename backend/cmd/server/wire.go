@@ -25,11 +25,12 @@ import (
 )
 
 type Application struct {
-	Server              *http.Server
-	PromptAudit         *securityaudit.PromptService
-	PluginManager       *service.PluginManager
-	RewardNotifications *service.RewardNotificationWorker
-	Cleanup             func()
+	Server                *http.Server
+	PromptAudit           *securityaudit.PromptService
+	PluginManager         *service.PluginManager
+	RewardNotifications   *service.RewardNotificationWorker
+	PortalEcosystemWorker *service.PortalEcosystemWorker
+	Cleanup               func()
 }
 
 func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
@@ -48,9 +49,12 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 		repository.NewRewardCardRepository,
 		repository.NewUserNotificationRepository,
 		repository.NewRewardNotificationOutbox,
+		repository.NewPortalEcosystemRepository,
 		service.NewRewardCardService,
 		service.NewUserNotificationService,
 		service.NewRewardNotificationWorker,
+		service.NewPortalEcosystemService,
+		service.NewPortalEcosystemWorker,
 
 		// Server layer ProviderSet
 		server.ProviderSet,
@@ -66,7 +70,7 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 		provideCleanup,
 
 		// Application struct
-		wire.Struct(new(Application), "Server", "PromptAudit", "PluginManager", "RewardNotifications", "Cleanup"),
+		wire.Struct(new(Application), "Server", "PromptAudit", "PluginManager", "RewardNotifications", "PortalEcosystemWorker", "Cleanup"),
 	)
 	return nil, nil
 }

@@ -1,41 +1,33 @@
 <template>
-  <div class="min-h-screen bg-gray-50 dark:bg-dark-950">
-    <!-- Background Decoration -->
-    <div class="pointer-events-none fixed inset-0 bg-mesh-gradient"></div>
-    <!-- 纯白星空背景（深色模式下提供沉浸式宇宙质感，低透明度不干扰主要功能） -->
-    <div class="hidden dark:block pointer-events-none fixed inset-0 opacity-25">
-      <CosmicBackground />
-    </div>
-
-    <!-- Sidebar -->
+  <div class="console-shell relative min-h-screen" :class="{ 'management-mode': isAdmin }">
+    <CosmicBackdrop variant="console" />
+    <GlobalTopBar console-mode />
     <AppSidebar />
-
-    <!-- Main Content Area -->
     <div
-      class="relative min-h-screen transition-all duration-300"
-      :class="[sidebarCollapsed ? 'lg:ml-[72px]' : 'lg:ml-64']"
+      class="relative z-10 min-h-[calc(100dvh-var(--topbar-h))] transition-all duration-300"
+      :class="sidebarCollapsed ? 'lg:ml-[72px]' : 'lg:ml-64'"
     >
-      <!-- Header -->
       <AppHeader />
-
-      <!-- Main Content -->
-      <main class="p-4 md:p-6 lg:p-8">
-        <slot />
-      </main>
+      <main class="page-wrap"><slot /></main>
     </div>
+    <AssetActions v-if="mockApi" />
   </div>
 </template>
 
 <script setup lang="ts">
 import '@/styles/onboarding.css'
-import { computed, onMounted } from 'vue'
+import { computed, defineAsyncComponent, onMounted } from 'vue'
 import { useAppStore } from '@/stores'
 import { useAuthStore } from '@/stores/auth'
 import { useOnboardingTour } from '@/composables/useOnboardingTour'
 import { useOnboardingStore } from '@/stores/onboarding'
+import CosmicBackdrop from '@/components/common/CosmicBackdrop.vue'
+import GlobalTopBar from './GlobalTopBar.vue'
 import AppSidebar from './AppSidebar.vue'
 import AppHeader from './AppHeader.vue'
-import CosmicBackground from '@/components/common/CosmicBackground.vue'
+
+const mockApi = import.meta.env.VITE_MOCK_API === '1'
+const AssetActions = defineAsyncComponent(() => import('@/components/assets/AssetActions.vue'))
 
 const appStore = useAppStore()
 const authStore = useAuthStore()
@@ -44,7 +36,7 @@ const isAdmin = computed(() => authStore.user?.role === 'admin')
 
 const { replayTour } = useOnboardingTour({
   storageKey: isAdmin.value ? 'admin_guide' : 'user_guide',
-  autoStart: true
+  autoStart: !mockApi,
 })
 
 const onboardingStore = useOnboardingStore()
@@ -55,3 +47,13 @@ onMounted(() => {
 
 defineExpose({ replayTour })
 </script>
+
+<style scoped>
+.management-mode :deep(.sidebar-link) {
+  padding-block: 0.45rem;
+  font-size: 0.8125rem;
+}
+.management-mode :deep(.sidebar-link-active) {
+  box-shadow: inset 3px 0 var(--accent, currentColor);
+}
+</style>

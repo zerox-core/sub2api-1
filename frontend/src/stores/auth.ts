@@ -4,7 +4,8 @@
  */
 
 import { defineStore } from 'pinia'
-import { ref, computed, readonly } from 'vue'
+import { ref, computed, readonly, watch } from 'vue'
+import { previewUser } from '@/mock/session'
 import { authAPI, isTotp2FARequired, passkeyAPI, type LoginResponse } from '@/api'
 import type {
   User,
@@ -106,7 +107,16 @@ export const useAuthStore = defineStore('auth', () => {
    * Call this on app startup to restore session
    * Also starts auto-refresh and immediately fetches latest user data
    */
+  if (import.meta.env.VITE_MOCK_API === '1') {
+    watch(previewUser, account => {
+      token.value = 'local-preview'
+      user.value = account
+      localStorage.setItem('preview.role', account.role)
+    }, { immediate: true, flush: 'sync' })
+  }
+
   function checkAuth(): void {
+    if (import.meta.env.VITE_MOCK_API === '1') return
     const savedToken = localStorage.getItem(AUTH_TOKEN_KEY)
     const savedUser = localStorage.getItem(AUTH_USER_KEY)
     const savedRefreshToken = localStorage.getItem(REFRESH_TOKEN_KEY)
@@ -414,6 +424,7 @@ export const useAuthStore = defineStore('auth', () => {
    * Clears all authentication state and persisted data
    */
   async function logout(): Promise<void> {
+    if (import.meta.env.VITE_MOCK_API === '1') return
     try {
       // Call API logout (revokes refresh token on server)
       await authAPI.logout()
@@ -445,8 +456,7 @@ export const useAuthStore = defineStore('auth', () => {
       const { run_mode: _run_mode, ...userData } = response.data
       user.value = userData
 
-      // Update localStorage
-      localStorage.setItem(AUTH_USER_KEY, JSON.stringify(userData))
+      if (import.meta.env.VITE_MOCK_API !== '1') localStorage.setItem(AUTH_USER_KEY, JSON.stringify(userData))
 
       return userData
     } catch (error) {

@@ -1,5 +1,8 @@
 <template>
   <AppLayout>
+    <CardVault v-if="preview" />
+    <details :open="!preview" class="mt-4">
+      <summary v-if="preview" class="cursor-pointer text-sm text-gray-500">{{ t('rewardCards.title') }} · {{ t('assets.details') }}</summary>
     <div class="mx-auto max-w-7xl space-y-6">
       <header class="flex items-start justify-between gap-4">
         <div>
@@ -12,6 +15,8 @@
           <Icon name="refresh" size="md" :class="{ 'motion-safe:animate-spin': store.loading }" />
         </button>
       </header>
+
+      <ETokenGuide mode="banner" />
 
       <nav :aria-label="t('rewardCards.statusFilter')" class="flex gap-4 border-b border-gray-200 dark:border-dark-700 sm:gap-8">
         <button
@@ -88,7 +93,7 @@
                 <li v-for="entry in entries" :key="entry.id" class="py-4">
                   <div class="flex justify-between gap-3 font-medium">
                     <span class="break-all">{{ entry.effective_billing_model || entry.requested_model }}</span>
-                    <span class="shrink-0 tabular-nums">−{{ (entry.units_deducted / UNITS_PER_TOKEN).toLocaleString() }} Tokens</span>
+                    <span class="shrink-0 tabular-nums">−{{ (entry.units_deducted / UNITS_PER_TOKEN).toLocaleString() }} {{ t('rewardCards.etoken.unit') }}</span>
                   </div>
                   <div class="mt-1 flex flex-wrap justify-between gap-1 text-xs text-gray-500 dark:text-dark-400">
                     <span>{{ formatDateTime(entry.created_at) }}</span>
@@ -102,15 +107,19 @@
         </dialog>
       </Teleport>
     </div>
+    </details>
   </AppLayout>
 </template>
 
 <script setup lang="ts">
+import CardVault from '@/components/assets/CardVault.vue'
+const preview = import.meta.env.VITE_MOCK_API === '1'
 import { useI18n } from 'vue-i18n'
 import { computed, onMounted, ref, watch } from 'vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
 import Pagination from '@/components/common/Pagination.vue'
+import ETokenGuide from '@/components/rewards/ETokenGuide.vue'
 import RewardCardHolographic from '@/components/rewards/RewardCardHolographic.vue'
 import { useRoute } from 'vue-router'
 import rewardCardsAPI, { type ModelTokenCard, type ModelTokenCardLedger } from '@/api/rewardCards'

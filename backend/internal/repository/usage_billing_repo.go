@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"time"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
@@ -145,6 +146,7 @@ func settleModelTokenCards(ctx context.Context, tx *sql.Tx, cmd *service.UsageBi
 		return invalid
 	}
 	total := cmd.RewardUnits()
+	now := time.Now()
 	for _, card := range cards {
 		r := byCard[card.ID]
 		if card.ReservedUnits < r.ReservedUnits || !service.MatchPlatform(card.Platforms, h.Platform) ||
@@ -153,9 +155,17 @@ func settleModelTokenCards(ctx context.Context, tx *sql.Tx, cmd *service.UsageBi
 		}
 		// Honor an already issued hold across grant expiry/revocation, but
 		// never spend it on an out-of-scope response/pricing fallback.
+		// When the card is still active and unexpired, allow settlement to draw
+		// from its locked unreserved balance so capped pre-reservations (0.1M
+		// eToken) do not spill large requests onto cash balance prematurely.
 		var used int64
 		if service.MatchModelPatterns(card.ModelPatterns, cmd.EffectiveBillingModel) {
-			used = min(r.ReservedUnits, total-result.RewardUnitsUsed)
+			available := r.ReservedUnits
+			if card.Status == service.ModelTokenCardStatusActive &&
+				(card.ExpiresAt == nil || card.ExpiresAt.After(now)) {
+				available += card.RemainingUnits()
+			}
+			used = min(available, total-result.RewardUnitsUsed)
 		}
 		status := "settled"
 		if used == 0 {

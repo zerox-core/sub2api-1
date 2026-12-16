@@ -5,21 +5,21 @@ export default {
   theme: {
     extend: {
       colors: {
-        // 主色调 - 琥珀暖橙金 (Amber / Warm Orange)
         primary: {
-          50: '#fffbeb',
-          100: '#fef3c7',
-          200: '#fde68a',
-          300: '#fcd34d',
-          400: '#fbbf24',
-          500: '#f59e0b',
-          600: '#d97706',
-          700: '#b45309',
-          800: '#92400e',
-          900: '#78350f',
-          950: '#451a03'
+          50: '#eff7ff', 100: '#dcedff', 200: '#badbff', 300: '#80bfff',
+          400: '#409cff', 500: '#0a84ff', 600: '#0071e3', 700: '#005bb8',
+          800: '#064b91', 900: '#103e71', 950: '#082849'
         },
-        // 辅助色 - 深蓝灰
+        gray: {
+          50: '#f5f5f7', 100: '#f2f2f7', 200: '#e5e5ea', 300: '#d1d1d6',
+          400: '#8e8e93', 500: '#6e6e73', 600: '#515154', 700: '#3a3a3c',
+          800: '#2c2c2e', 900: '#1d1d1f', 950: '#000000'
+        },
+        dark: {
+          50: '#fafafa', 100: '#f5f5f7', 200: '#e5e5ea', 300: '#c7c7cc',
+          400: '#98989d', 500: '#808085', 600: '#48484a', 700: '#2c2c2e',
+          800: '#1c1c1e', 900: '#141416', 950: '#000000'
+        },
         accent: {
           50: '#f8fafc',
           100: '#f1f5f9',
@@ -33,34 +33,11 @@ export default {
           900: '#0f172a',
           950: '#020617'
         },
-        // 深色模式黑曜石背景 (Obsidian Dark)
-        dark: {
-          50: '#f8fafc',
-          100: '#f1f5f9',
-          200: '#e2e8f0',
-          300: '#cbd5e1',
-          400: '#94a3b8',
-          500: '#64748b',
-          600: '#334155',
-          700: '#1e293b',
-          800: '#131620',
-          900: '#0d0f16',
-          950: '#07080c'
-        }
       },
       fontFamily: {
         sans: [
-          'system-ui',
-          '-apple-system',
-          'BlinkMacSystemFont',
-          'Segoe UI',
-          'Roboto',
-          'Helvetica Neue',
-          'Arial',
-          'PingFang SC',
-          'Hiragino Sans GB',
-          'Microsoft YaHei',
-          'sans-serif'
+          '-apple-system', 'BlinkMacSystemFont', 'SF Pro Display', 'SF Pro Text',
+          'PingFang SC', 'Microsoft YaHei UI', 'sans-serif'
         ],
         mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace']
       },

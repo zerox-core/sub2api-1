@@ -339,6 +339,7 @@ describe('user KeysView column settings', () => {
 
     expect(visibleColumnKeys(wrapper)).toEqual([
       'name',
+      'rewards',
       'key',
       'group',
       'current_concurrency',
@@ -466,6 +467,7 @@ describe('user KeysView column settings', () => {
 
     expect(visibleColumnKeys(wrapper)).toEqual([
       'name',
+      'rewards',
       'key',
       'current_concurrency',
       'usage',

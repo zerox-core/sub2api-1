@@ -75,5 +75,8 @@ export function resolveRouteDocumentTitle(
   const menuTitle = menuItem?.label.trim()
   const { titleKey } = resolveRouteMetaKeys(route, options)
 
-  return resolveDocumentTitle(menuTitle || route.meta.title, siteName, menuTitle ? undefined : titleKey)
+  const displayName = route.name === 'Home' && (!siteName?.trim() || siteName.trim() === 'Sub2API')
+    ? 'ZeroX Core'
+    : siteName
+  return resolveDocumentTitle(menuTitle || route.meta.title, displayName, menuTitle ? undefined : titleKey)
 }

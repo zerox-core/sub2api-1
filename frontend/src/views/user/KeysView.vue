@@ -154,6 +154,14 @@
             </div>
           </template>
 
+          <template #cell-rewards="{ row }">
+            <div class="flex items-center gap-2">
+              <input type="checkbox" role="switch" :aria-label="t('assets.priority')"
+                :checked="row.use_reward_cards !== false" @change="toggleRewards(row)" />
+              <button v-if="preview" class="text-xs text-emerald-600" :disabled="row.status !== 'active'"
+                @click="preview.gateway(row.id)">{{ t('assets.simulate') }}</button>
+            </div>
+          </template>
           <template #cell-group="{ row }">
             <div class="group/dropdown relative">
               <button
@@ -483,6 +491,9 @@
     >
       <form id="key-form" @submit.prevent="handleSubmit" class="space-y-5">
         <div>
+          <label class="mb-3 flex items-center gap-2 text-sm">
+            <input v-model="formData.use_reward_cards" type="checkbox" role="switch" />{{ t('assets.priority') }}
+          </label>
           <label class="input-label">{{ t('keys.nameLabel') }}</label>
           <input
             v-model="formData.name"
@@ -1275,12 +1286,24 @@ interface GroupOption {
   platform: GroupPlatform
 }
 
+import { usePreviewStore } from '@/mock/store'
+const preview = import.meta.env.VITE_MOCK_API === '1' ? usePreviewStore() : null
+async function toggleRewards(key: ApiKey) {
+  const next = key.use_reward_cards === false
+  try {
+    await keysAPI.update(key.id, { use_reward_cards: next })
+    key.use_reward_cards = next
+  } catch {
+    appStore.showError(t('common.error'))
+  }
+}
 const appStore = useAppStore()
 const onboardingStore = useOnboardingStore()
 const { copyToClipboard: clipboardCopy } = useClipboard()
 
 const allColumns = computed<Column[]>(() => [
   { key: 'name', label: t('common.name'), sortable: true },
+  { key: 'rewards', label: t('assets.priority'), sortable: false },
   { key: 'id', label: t('keys.id'), sortable: true },
   { key: 'key', label: t('keys.apiKey'), sortable: false },
   { key: 'group', label: t('keys.group'), sortable: true },
@@ -1448,6 +1471,7 @@ const setGroupButtonRef = (keyId: number, el: Element | ComponentPublicInstance 
 }
 
 const formData = ref({
+  use_reward_cards: true,
   name: '',
   group_id: null as number | null,
   status: 'active' as 'active' | 'inactive',
@@ -1721,6 +1745,7 @@ const editKey = (key: ApiKey) => {
   const hasIPRestriction = (key.ip_whitelist?.length > 0) || (key.ip_blacklist?.length > 0)
   const hasExpiration = !!key.expires_at
   formData.value = {
+    use_reward_cards: key.use_reward_cards !== false,
     name: key.name,
     group_id: key.group_id,
     status: key.status === 'quota_exhausted' || key.status === 'expired' ? 'inactive' : key.status,
@@ -1878,6 +1903,7 @@ const handleSubmit = async () => {
   try {
     if (showEditModal.value && selectedKey.value) {
       const updates: UpdateApiKeyRequest = {
+        use_reward_cards: formData.value.use_reward_cards,
         name: formData.value.name,
         group_id: formData.value.group_id,
         ip_whitelist: ipWhitelist,
@@ -1903,7 +1929,8 @@ const handleSubmit = async () => {
         ipBlacklist,
         quota,
         expiresInDays,
-        rateLimitData
+        rateLimitData,
+        formData.value.use_reward_cards
       )
       appStore.showSuccess(t('keys.keyCreatedSuccess'))
       // Only advance tour if active, on submit step, and creation succeeded
@@ -1947,6 +1974,7 @@ const closeModals = () => {
   showEditModal.value = false
   selectedKey.value = null
   formData.value = {
+    use_reward_cards: true,
     name: '',
     group_id: null,
     status: 'active',

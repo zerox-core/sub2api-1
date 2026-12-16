@@ -35,6 +35,13 @@ describe('resolveDocumentTitle', () => {
 })
 
 describe('resolveRouteDocumentTitle', () => {
+  it('首页使用中性默认标题，保留自定义站点名', () => {
+    const home = { name: 'Home', params: {}, meta: { title: 'Home' } }
+    expect(resolveRouteDocumentTitle(home, 'Sub2API')).toBe('Home - ZeroX Core')
+    expect(resolveRouteDocumentTitle(home, undefined)).toBe('Home - ZeroX Core')
+    expect(resolveRouteDocumentTitle(home, '零核')).toBe('Home - 零核')
+  })
+
   it('自定义页面菜单加载后，使用菜单名称作为标题', () => {
     const route = {
       name: 'CustomPage',

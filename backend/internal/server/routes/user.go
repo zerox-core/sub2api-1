@@ -124,6 +124,8 @@ func RegisterUserRoutes(
 		cards.POST("/:id/claim", h.RewardCard.Claim)
 		cards.GET("/:id/ledgers", h.RewardCard.Ledgers)
 
+		registerPortalEcosystemRoutes(authenticated, h)
+
 		notifications := authenticated.Group("/user-notifications")
 		notifications.GET("", h.UserNotification.List)
 		notifications.POST("/:id/read", h.UserNotification.MarkRead)

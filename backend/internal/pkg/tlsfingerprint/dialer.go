@@ -353,7 +353,6 @@ func (c *connectionStateConn) ConnectionState() tls.ConnectionState {
 		DidResume:                   c.state.DidResume,
 		CipherSuite:                 c.state.CipherSuite,
 		NegotiatedProtocol:          c.state.NegotiatedProtocol,
-		NegotiatedProtocolIsMutual:  c.state.NegotiatedProtocol != "",
 		ServerName:                  c.state.ServerName,
 		PeerCertificates:            c.state.PeerCertificates,
 		VerifiedChains:              c.state.VerifiedChains,

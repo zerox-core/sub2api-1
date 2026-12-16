@@ -183,17 +183,37 @@ func TestRewardConcurrentAdmissionAndTaskOwnership(t *testing.T) {
 	require.Zero(t, f.released.Load())
 }
 
+func TestRewardReservationCap(t *testing.T) {
+	const limit = 100_000 * service.RewardUnitsPerToken
+	cards := new(finiteReward)
+	auth := service.NewAPIKeyService(&rewardKeys{repo: cards}, nil, nil, nil, nil, nil, &config.Config{})
+	key := &service.APIKey{ID: 5, User: &service.User{ID: 42}}
+	for _, tokens := range []int{99_999, 100_000, 100_001} {
+		cards.units.Store(2 * limit)
+		ctx := auth.WithModelTokenCardAdmission(t.Context(), 42)
+		hold, full, err := service.ReserveModelTokenCard(ctx, key, "gpt-6", "openai",
+			service.InflightEstimateRequest{BodyBytes: tokens - 1, MaxTokens: 1})
+		require.NoError(t, err)
+		require.True(t, full)
+		require.NotNil(t, hold)
+		require.Len(t, hold.Reservations, 1)
+		require.EqualValues(t, min(int64(tokens)*service.RewardUnitsPerToken, int64(limit)), hold.Reservations[0].ReservedUnits)
+		hold.HandlerDone()
+	}
+}
+
 func TestRewardCostBucketsAndRounding(t *testing.T) {
 	c := service.UsageBillingCommand{GrossActualCost: 1.1, InputTokens: 2, OutputTokens: 3, CacheCreationTokens: 1, CacheReadTokens: 10,
 		RewardPrices: service.ModelTokenCardPrices{Input: 0.2, Output: 0.6, Creation: 0.15, Read: 0.05, ExcludedCost: 0.1}}
-	require.EqualValues(t, 70, c.RewardUnits())
-	for n, want := range map[int64]float64{0: 0, 10: 0.1, 20: 0.2, 30: 0.4, 50: 0.8, 60: 0.95, 61: 0.955, 70: 1, 90: 1} {
+	require.EqualValues(t, 80, c.RewardUnits())
+	for n, want := range map[int64]float64{0: 0, 10: 0.1, 20: 0.2, 30: 0.4, 50: 0.8, 60: 0.95, 61: 0.9525, 70: 0.975, 80: 1, 90: 1} {
 		require.Equal(t, want, c.RewardCost(n))
 	}
 	c.ImageCount = 1
 	require.Zero(t, c.RewardCost(70))
 	c = service.UsageBillingCommand{GrossActualCost: 0.00000001, CacheReadTokens: 2}
-	require.Equal(t, 0.00000001, c.RewardCost(1))
+	require.Zero(t, c.RewardCost(1))
+	require.Equal(t, 0.00000001, c.RewardCost(2))
 }
 
 func TestRewardStatsFilter(t *testing.T) {
@@ -246,20 +266,22 @@ func TestRewardApplyTransaction(t *testing.T) {
 				require.NoError(t, m.ExpectationsWereMet())
 				return
 			}
-			m.ExpectQuery("ORDER BY priority DESC, expires_at ASC NULLS LAST, id ASC FOR UPDATE").WillReturnRows(addModelTokenCard(addModelTokenCard(modelTokenCardRows(), 7, 30), 8, 20))
+			// Each card also has other requests in flight. Only the first can
+			// draw 10 units beyond its own hold; the second is fully reserved.
+			m.ExpectQuery("ORDER BY priority DESC, expires_at ASC NULLS LAST, id ASC FOR UPDATE").WillReturnRows(addModelTokenCard(addModelTokenCard(modelTokenCardRows(), 7, 90), 8, 100))
 			for _, v := range []struct {
-				id, n int
-				hold  string
-				cost  float64
-			}{{7, 30, "a", 0.3}, {8, 20, "b", 0.2}} {
+				id, held, n int
+				hold        string
+				cost        float64
+			}{{7, 30, 40, "a", 0.4}, {8, 20, 20, "b", 0.2}} {
 				m.ExpectExec("UPDATE user_model_token_card_reservations").WithArgs(v.hold, "settled", v.n).WillReturnResult(sqlmock.NewResult(0, 1))
-				m.ExpectQuery("UPDATE user_model_token_cards.*exhausted").WithArgs(v.id, v.n, v.n).WillReturnRows(sqlmock.NewRows([]string{"remaining"}).AddRow(100 - v.n))
-				m.ExpectExec("INSERT INTO user_model_token_card_ledgers").WithArgs(v.id, 42, 5, "r", v.hold, "alias", "gpt-6", v.n, sqlmock.AnyArg(), v.cost, 100-v.n).WillReturnResult(sqlmock.NewResult(1, 1))
+				m.ExpectQuery("UPDATE user_model_token_cards.*exhausted").WithArgs(v.id, v.held, v.n).WillReturnRows(sqlmock.NewRows([]string{"remaining"}).AddRow(0))
+				m.ExpectExec("INSERT INTO user_model_token_card_ledgers").WithArgs(v.id, 42, 5, "r", v.hold, "alias", "gpt-6", v.n, sqlmock.AnyArg(), v.cost, 0).WillReturnResult(sqlmock.NewResult(1, 1))
 			}
 			if tc.sub {
-				m.ExpectExec("UPDATE user_subscriptions").WithArgs(0.5, 22).WillReturnResult(sqlmock.NewResult(0, 1))
+				m.ExpectExec("UPDATE user_subscriptions").WithArgs(0.4, 22).WillReturnResult(sqlmock.NewResult(0, 1))
 			} else {
-				m.ExpectQuery("UPDATE users").WithArgs(0.5, 42).WillReturnRows(sqlmock.NewRows([]string{"balance"}).AddRow(9.5))
+				m.ExpectQuery("UPDATE users").WithArgs(0.4, 42).WillReturnRows(sqlmock.NewRows([]string{"balance"}).AddRow(9.6))
 			}
 			m.ExpectQuery("UPDATE api_keys SET quota_used").WithArgs(1.0, 5, sqlmock.AnyArg(), sqlmock.AnyArg()).WillReturnRows(sqlmock.NewRows([]string{"exhausted"}).AddRow(false))
 			window := m.ExpectExec("UPDATE api_keys SET usage_5h").WithArgs(1.0, 5)
@@ -276,7 +298,7 @@ func TestRewardApplyTransaction(t *testing.T) {
 				require.ErrorIs(t, err, failure)
 			} else {
 				require.NoError(t, err)
-				require.EqualValues(t, 50, got.RewardUnitsUsed)
+				require.EqualValues(t, 60, got.RewardUnitsUsed)
 				require.Equal(t, c.GrossActualCost, got.RewardCoveredCost+got.BalanceCharged+got.SubscriptionCharged)
 				require.Equal(t, tc.sub, got.SubscriptionCharged > 0)
 				m.ExpectBegin()

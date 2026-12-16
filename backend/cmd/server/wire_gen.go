@@ -179,6 +179,10 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	rewardCardRepository := repository.NewRewardCardRepository(db)
 	rewardCardService := service.NewRewardCardService(rewardCardRepository)
 	rewardCardHandler := handler.NewRewardCardHandler(rewardCardService)
+	portalEcosystemRepository := repository.NewPortalEcosystemRepository(db)
+	portalEcosystemService := service.NewPortalEcosystemService(portalEcosystemRepository, emailService)
+	portalEcosystemHandler := handler.NewPortalEcosystemHandler(portalEcosystemService)
+	portalEcosystemWorker := service.NewPortalEcosystemWorker(portalEcosystemRepository)
 	userNotificationRepository := repository.NewUserNotificationRepository(db)
 	userNotificationService := service.NewUserNotificationService(userNotificationRepository)
 	userNotificationHandler := handler.NewUserNotificationHandler(userNotificationService)
@@ -333,7 +337,7 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	batchImageHandler := handler.ProvideBatchImageHandler(batchImagePublicService, batchImageDownloadService, batchImageCleanupService, openAIGatewayHandler)
 	idempotencyCleanupService := service.ProvideIdempotencyCleanupService(idempotencyRepository, configConfig)
 	openAIQuotaAutoResetService := service.ProvideOpenAIQuotaAutoResetService(accountRepository, openAIQuotaService, rateLimitService, idempotencyCoordinator, auditLogService, settingService, leaderLockCache)
-	handlers := handler.ProvideHandlers(authHandler, userHandler, apiKeyHandler, usageHandler, redeemHandler, subscriptionHandler, announcementHandler, rewardCardHandler, userNotificationHandler, channelMonitorUserHandler, channelMonitorV2Handler, adminHandlers, gatewayHandler, openAIGatewayHandler, handlerSettingHandler, totpHandler, passkeyHandler, handlerPaymentHandler, paymentWebhookHandler, availableChannelHandler, modelPlazaHandler, asyncImageHandler, batchImageHandler, idempotencyCoordinator, idempotencyCleanupService, openAIQuotaAutoResetService)
+	handlers := handler.ProvideHandlers(authHandler, userHandler, apiKeyHandler, usageHandler, redeemHandler, subscriptionHandler, announcementHandler, rewardCardHandler, portalEcosystemHandler, userNotificationHandler, channelMonitorUserHandler, channelMonitorV2Handler, adminHandlers, gatewayHandler, openAIGatewayHandler, handlerSettingHandler, totpHandler, passkeyHandler, handlerPaymentHandler, paymentWebhookHandler, availableChannelHandler, modelPlazaHandler, asyncImageHandler, batchImageHandler, idempotencyCoordinator, idempotencyCleanupService, openAIQuotaAutoResetService)
 	jwtAuthMiddleware := middleware.NewJWTAuthMiddleware(authService, userService, settingService, auditLogService)
 	optionalJWTAuthMiddleware := middleware.NewOptionalJWTAuthMiddleware(authService, userService, settingService, auditLogService)
 	adminAuthMiddleware := middleware.NewAdminAuthMiddleware(authService, userService, settingService, auditLogService)
@@ -365,11 +369,12 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	userPlatformQuotaUsageFlusher := service.ProvideUserPlatformQuotaUsageFlusher(configConfig, billingCache, serviceUserPlatformQuotaRepository, timingWheelService)
 	v := provideCleanup(client, redisClient, opsMetricsCollector, opsAggregationService, opsAlertEvaluatorService, opsCleanupService, opsScheduledReportService, opsSystemLogSink, opsService, opsIngressRejectAggregator, apiKeyService, authCacheInvalidationWorker, schedulerSnapshotService, tokenRefreshService, accountExpiryService, cnProviderBalanceCheckService, openAICodexVersionSyncService, claudeCodeVersionSyncService, proxyExpiryService, subscriptionExpiryService, usageCleanupService, idempotencyCleanupService, batchImageCleanupService, batchImageWorkerRuntime, pricingService, emailQueueService, billingCacheService, usageRecordWorkerPool, subscriptionService, oAuthService, openAIOAuthService, geminiOAuthService, antigravityOAuthService, grokOAuthService, openAIGatewayService, scheduledTestRunnerService, backupService, paymentOrderExpiryService, channelMonitorRunner, channelMonitorV2Aggregator, userPlatformQuotaUsageFlusher, upstreamBillingProbeService, ollamaCloudUsageService, openCodeGoUsageService, auditLogService, openAIQuotaAutoResetService, promptService, pluginManager)
 	application := &Application{
-		Server:              httpServer,
-		PromptAudit:         promptService,
-		PluginManager:       pluginManager,
-		RewardNotifications: rewardNotificationWorker,
-		Cleanup:             v,
+		Server:                httpServer,
+		PromptAudit:           promptService,
+		PluginManager:         pluginManager,
+		RewardNotifications:   rewardNotificationWorker,
+		PortalEcosystemWorker: portalEcosystemWorker,
+		Cleanup:               v,
 	}
 	return application, nil
 }
@@ -377,11 +382,12 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 // wire.go:
 
 type Application struct {
-	Server              *http.Server
-	PromptAudit         *securityaudit.PromptService
-	PluginManager       *service.PluginManager
-	RewardNotifications *service.RewardNotificationWorker
-	Cleanup             func()
+	Server                *http.Server
+	PromptAudit           *securityaudit.PromptService
+	PluginManager         *service.PluginManager
+	RewardNotifications   *service.RewardNotificationWorker
+	PortalEcosystemWorker *service.PortalEcosystemWorker
+	Cleanup               func()
 }
 
 func providePrivacyClientFactory() service.PrivacyClientFactory {

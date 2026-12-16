@@ -220,6 +220,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { usePreviewStore } from '@/mock/store'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
@@ -906,6 +907,11 @@ const onErrorPageSize = (pageSize: number) => {
 const switchToErrors = () => {
   activeTab.value = 'errors'
   if (errorRows.value.length === 0) void loadErrors()
+}
+
+if (import.meta.env.VITE_MOCK_API === '1') {
+  const preview = usePreviewStore()
+  watch(() => preview.calls.length, refreshData)
 }
 
 onMounted(() => {

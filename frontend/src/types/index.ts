@@ -64,6 +64,7 @@ export interface UserProfileSourceContext {
 }
 
 export interface User {
+  bonus_balance?: number
   id: number
   username: string
   email: string
@@ -735,6 +736,7 @@ export interface CompositeRouteDecision {
 }
 
 export interface ApiKey {
+  use_reward_cards?: boolean
   id: number
   user_id: number
   key: string
@@ -767,6 +769,7 @@ export interface ApiKey {
 }
 
 export interface CreateApiKeyRequest {
+  use_reward_cards?: boolean
   name: string
   group_id?: number | null
   custom_key?: string // Optional custom API Key
@@ -780,6 +783,7 @@ export interface CreateApiKeyRequest {
 }
 
 export interface UpdateApiKeyRequest {
+  use_reward_cards?: boolean
   name?: string
   group_id?: number | null
   status?: 'active' | 'inactive'

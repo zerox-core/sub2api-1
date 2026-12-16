@@ -13,6 +13,13 @@ const setupClient = axios.create({
   }
 })
 
+if (import.meta.env.VITE_MOCK_API === '1') {
+  setupClient.defaults.adapter = async config => ({
+    config, status: 200, statusText: 'OK', headers: {},
+    data: { code: 0, data: { needs_setup: false, step: 'complete' } }
+  })
+}
+
 export interface SetupStatus {
   needs_setup: boolean
   step: string

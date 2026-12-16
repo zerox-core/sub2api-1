@@ -56,7 +56,7 @@ function injectPublicSettings(backendUrl: string): Plugin {
     apply: 'serve',
     transformIndexHtml: {
       order: 'pre',
-      async handler(html) {
+      async handler(html, ctx) {
         try {
           const response = await fetch(`${backendUrl}/api/v1/settings/public`, {
             signal: AbortSignal.timeout(2000)
@@ -65,7 +65,9 @@ function injectPublicSettings(backendUrl: string): Plugin {
             const data = await response.json()
             if (data.code === 0 && data.data) {
               const script = `<script>window.__APP_CONFIG__=${JSON.stringify(data.data)};</script>`
-              return injectBranding(html, data.data).replace('</head>', `${script}\n</head>`)
+              const path = (ctx.originalUrl ?? ctx.path).split('?')[0]
+              const branding = /^\/(?:home\/?)?$/i.test(path) ? { ...data.data, site_name: '' } : data.data
+              return injectBranding(html, branding).replace('</head>', `${script}\n</head>`)
             }
           }
         } catch (e) {
@@ -82,6 +84,8 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   const backendUrl = env.VITE_DEV_PROXY_TARGET || 'http://localhost:8080'
   const devPort = Number(env.VITE_DEV_PORT || 3000)
+  const mockApi = env.VITE_MOCK_API === '1'
+  const mockOutput = env.MOCK_ISOLATED === '1' ? '.vite/mock/dist' : 'dist'
 
   return {
     plugins: [
@@ -89,7 +93,7 @@ export default defineConfig(({ mode }) => {
       checker({
         vueTsc: true
       }),
-      injectPublicSettings(backendUrl)
+      mockApi ? false : injectPublicSettings(backendUrl)
     ],
   resolve: {
     alias: {
@@ -104,7 +108,7 @@ export default defineConfig(({ mode }) => {
     __INTLIFY_JIT_COMPILATION__: true
   },
   build: {
-    outDir: '../backend/internal/web/dist',
+    outDir: mockApi ? mockOutput : '../backend/internal/web/dist',
     emptyOutDir: true,
     rollupOptions: {
       output: {
@@ -139,6 +143,8 @@ export default defineConfig(({ mode }) => {
               return 'vendor-i18n'
             }
 
+            if (mockApi && id.includes('/@airwallex/')) return 'vendor-airwallex'
+
             // Stripe 仅在支付流程中按需加载，避免进入首页公共依赖。
             if (id.includes('/@stripe/stripe-js/')) {
               return 'vendor-stripe'
@@ -157,7 +163,7 @@ export default defineConfig(({ mode }) => {
     server: {
       host: '0.0.0.0',
       port: devPort,
-      proxy: {
+      proxy: mockApi ? undefined : {
         '/api': {
           target: backendUrl,
           changeOrigin: true

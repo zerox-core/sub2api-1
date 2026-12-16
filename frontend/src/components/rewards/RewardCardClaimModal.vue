@@ -15,7 +15,7 @@
               <Icon name="gift" size="lg" />
             </span>
             <strong class="max-w-[85%] truncate text-lg">{{ card.title }}</strong>
-            <span class="font-mono text-sm tracking-wider">{{ cardBalance(card).total.toLocaleString() }} Tokens</span>
+            <span class="font-mono text-sm tracking-wider">{{ cardBalance(card).total.toLocaleString() }} {{ t('rewardCards.etoken.unit') }}</span>
           </div>
           <div class="reveal absolute inset-0" :aria-hidden="!claimed">
             <RewardCardHolographic v-if="claimed" :card="claimed" />
@@ -29,6 +29,7 @@
       <p v-if="card.expires_at" class="mt-1 text-xs text-gray-500 dark:text-dark-400">
         {{ t('rewardCards.expiry', { date: formatDateTime(card.expires_at) }) }}
       </p>
+      <ETokenGuide mode="compact" class="mt-3 text-left" />
       <p v-if="error" class="mt-3 text-sm text-red-600 dark:text-red-400" role="alert">{{ error }}</p>
       <label v-if="!claimed && motion !== 'reduce'" class="mt-4 inline-flex items-center gap-2 text-xs text-gray-500 dark:text-dark-400">
         <input v-model="skip" type="checkbox" /> {{ t('rewardCards.skip') }}
@@ -56,6 +57,7 @@ import { extractApiErrorMessage } from '@/utils/apiError'
 import { formatDateTime } from '@/utils/format'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
+import ETokenGuide from './ETokenGuide.vue'
 import RewardCardHolographic from './RewardCardHolographic.vue'
 
 const { t } = useI18n()

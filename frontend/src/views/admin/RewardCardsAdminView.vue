@@ -156,6 +156,7 @@
           <div class="mx-auto w-full max-w-sm space-y-5">
             <h2 class="text-sm font-medium text-gray-600 dark:text-dark-300">{{ t('rewardCards.admin.preview') }}</h2>
             <RewardCardHolographic :card="preview" />
+            <ETokenGuide mode="compact" />
             <p class="text-sm text-gray-600 dark:text-dark-300">
               {{ form.claim ? t('rewardCards.admin.afterClaim') : t('rewardCards.admin.immediate') }} · {{ form.expiry ? t('rewardCards.expiry', { date: formatDateTime(form.expiry) }) : t('rewardCards.noExpiry') }}
             </p>
@@ -200,7 +201,7 @@
                 </td>
                 <td>{{ card.user_id }}</td>
                 <td class="max-w-56 truncate font-mono text-xs" :title="card.model_patterns.join(', ')">{{ card.model_patterns.join(', ') }}</td>
-                <td class="tabular-nums">{{ cardBalance(card).remaining.toLocaleString() }} / {{ cardBalance(card).total.toLocaleString() }}</td>
+                <td class="tabular-nums">{{ cardBalance(card).remaining.toLocaleString() }} / {{ cardBalance(card).total.toLocaleString() }} {{ t('rewardCards.etoken.unit') }}</td>
                 <td>{{ card.expires_at ? formatDateTime(card.expires_at) : t('rewardCards.noExpiry') }}</td>
                 <td>
                   <span class="badge" :class="statusStyles[cardStatus(card, now)]">
@@ -446,6 +447,7 @@ import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import Icon from '@/components/icons/Icon.vue'
+import ETokenGuide from '@/components/rewards/ETokenGuide.vue'
 import RewardCardHolographic from '@/components/rewards/RewardCardHolographic.vue'
 import rewardCardsAPI, {
   type AdminRewardCardQuery,
@@ -468,11 +470,11 @@ const now = useCardClock()
 const maxTokens = Math.floor(Number.MAX_SAFE_INTEGER / UNITS_PER_TOKEN)
 
 const tokenPresets = [
-  { label: '1M', value: 1_000_000 },
-  { label: '5M', value: 5_000_000 },
-  { label: '10M', value: 10_000_000 },
-  { label: '50M', value: 50_000_000 },
-  { label: '100M', value: 100_000_000 }
+  { label: '1M eToken', value: 1_000_000 },
+  { label: '5M eToken', value: 5_000_000 },
+  { label: '10M eToken', value: 10_000_000 },
+  { label: '20M eToken', value: 20_000_000 },
+  { label: '50M eToken', value: 50_000_000 }
 ]
 
 const form = reactive({
