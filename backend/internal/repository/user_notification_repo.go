@@ -21,7 +21,7 @@ func (r *userNotificationRepository) ListForUser(ctx context.Context, userID int
 	if err != nil {
 		return nil, 0, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	items := make([]service.UserNotification, 0)
 	var unread int64
 	for rows.Next() {
