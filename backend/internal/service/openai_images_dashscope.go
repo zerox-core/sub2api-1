@@ -166,7 +166,7 @@ func (s *OpenAIGatewayService) forwardOpenAIImagesDashScopeNative(
 	}
 
 	requestID := strings.TrimSpace(resp.Header.Get("x-request-id"))
-	openAIBody := nativeBody
+	var openAIBody []byte
 	if resp.StatusCode >= 400 {
 		openAIBody = dashScopeNativeErrorBodyToOpenAI(nativeBody)
 	} else if converted, convErr := dashScopeNativeImageBodyToOpenAI(nativeBody); convErr != nil {

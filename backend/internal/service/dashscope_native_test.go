@@ -176,10 +176,10 @@ func TestDashScopeTTSTextFromBody(t *testing.T) {
 func buildTestPCMWAV(sampleRate, channels int, samples []int16) []byte {
 	var buf bytes.Buffer
 	dataLen := len(samples) * 2
-	buf.WriteString("RIFF")
+	_, _ = buf.WriteString("RIFF")
 	_ = binary.Write(&buf, binary.LittleEndian, uint32(36+dataLen))
-	buf.WriteString("WAVE")
-	buf.WriteString("fmt ")
+	_, _ = buf.WriteString("WAVE")
+	_, _ = buf.WriteString("fmt ")
 	_ = binary.Write(&buf, binary.LittleEndian, uint32(16))
 	_ = binary.Write(&buf, binary.LittleEndian, uint16(1))
 	_ = binary.Write(&buf, binary.LittleEndian, uint16(channels))

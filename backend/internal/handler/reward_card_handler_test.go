@@ -24,7 +24,7 @@ func rewardRouter(t *testing.T) (*gin.Engine, sqlmock.Sqlmock) {
 	t.Helper()
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	t.Cleanup(func() { defer db.Close(); require.NoError(t, mock.ExpectationsWereMet()) })
+	t.Cleanup(func() { defer func() { _ = db.Close() }(); require.NoError(t, mock.ExpectationsWereMet()) })
 	cards := service.NewRewardCardService(repository.NewRewardCardRepository(db))
 	notifications := service.NewUserNotificationService(repository.NewUserNotificationRepository(db))
 	handlers := &handler.Handlers{

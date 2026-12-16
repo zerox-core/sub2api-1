@@ -94,18 +94,19 @@ func (s *AntigravityGatewayService) ForwardCountTokens(ctx context.Context, c *g
 		return fmt.Errorf("extract request envelope: %w", err)
 	}
 	inner := gjson.ParseBytes(envelope.Request)
-	countReq := map[string]any{"request": map[string]any{
+	reqMap := map[string]any{
 		"contents":          inner.Get("contents").Value(),
 		"systemInstruction": inner.Get("systemInstruction").Value(),
 		"tools":             inner.Get("tools").Value(),
 		"generationConfig":  inner.Get("generationConfig").Value(),
-	}}
+	}
 	// 仅在有值时携带，避免 null 字段
-	for k, v := range countReq["request"].(map[string]any) {
+	for k, v := range reqMap {
 		if v == nil {
-			delete(countReq["request"].(map[string]any), k)
+			delete(reqMap, k)
 		}
 	}
+	countReq := map[string]any{"request": reqMap}
 	wireBody, err := json.Marshal(countReq)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{
@@ -226,17 +227,18 @@ func (s *AntigravityGatewayService) antigravityCountTokensFromGemini(ctx context
 
 	// 按 CPA 语义裁剪：去除 model/project/safetySettings/toolConfig/labels/sessionId
 	inner := gjson.ParseBytes(body)
-	countReq := map[string]any{"request": map[string]any{
+	reqMap := map[string]any{
 		"contents":          inner.Get("contents").Value(),
 		"systemInstruction": inner.Get("systemInstruction").Value(),
 		"tools":             inner.Get("tools").Value(),
 		"generationConfig":  inner.Get("generationConfig").Value(),
-	}}
-	for k, v := range countReq["request"].(map[string]any) {
+	}
+	for k, v := range reqMap {
 		if v == nil {
-			delete(countReq["request"].(map[string]any), k)
+			delete(reqMap, k)
 		}
 	}
+	countReq := map[string]any{"request": reqMap}
 	wireBody, err := json.Marshal(countReq)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": gin.H{

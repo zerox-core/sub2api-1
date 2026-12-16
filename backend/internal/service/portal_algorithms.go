@@ -339,7 +339,7 @@ func ComputeReferencePricing(skuCode string, floorCents, bestBidCents int64, tra
 	stdDev := math.Sqrt(varSum / float64(len(sorted)))
 
 	var vwapNum, vwapDen int64
-	var highCents, lowCents int64 = sorted[0].PriceCents, sorted[0].PriceCents
+	highCents, lowCents := sorted[0].PriceCents, sorted[0].PriceCents
 	var totalVol int64
 	for _, tr := range sorted {
 		qty := int64(portalMaxInt(1, tr.Qty))

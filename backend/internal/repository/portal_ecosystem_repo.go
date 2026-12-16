@@ -96,7 +96,7 @@ func (r *portalEcosystemRepository) ListWalletLedgers(ctx context.Context, userI
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := make([]service.WalletLedgerEntry, 0)
 	for rows.Next() {
 		var e service.WalletLedgerEntry
@@ -115,7 +115,7 @@ func (r *portalEcosystemRepository) RedeemWeeklyResetCard(ctx context.Context, u
 	if err != nil {
 		return 0, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	// Lock & atomically claim the sealed reset card
 	var status string

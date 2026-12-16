@@ -73,7 +73,7 @@ func listModelTokenCards(ctx context.Context, db dbExec, where string, args ...a
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	cards := make([]*service.ModelTokenCard, 0)
 	for rows.Next() {
 		card, err := scanModelTokenCard(rows)
@@ -127,7 +127,7 @@ func (r *modelTokenCardRepository) BatchCreateCards(ctx context.Context, cards [
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	result := make([]*service.ModelTokenCard, 0, len(cards))
 	for _, c := range cards {
 		card, err := insertModelTokenCard(ctx, tx, c)
@@ -224,7 +224,7 @@ func (r *modelTokenCardRepository) ReserveUnits(ctx context.Context, p service.M
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	// Match immutable grant scopes in Go, then lock only those cards. Re-read
 	// balances and eligibility after competing reservations have completed.
@@ -331,7 +331,7 @@ func (r *modelTokenCardRepository) ListCardLedgers(ctx context.Context, cardID, 
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	items := make([]*service.ModelTokenCardLedger, 0)
 	for rows.Next() {
 		var l service.ModelTokenCardLedger

@@ -40,8 +40,8 @@ func setupUnsupportedModelsRouter(account *service.Account) (*gin.Engine, *unsup
 
 func unsupportedModelsAccount() *service.Account {
 	return &service.Account{
-		ID:     5,
-		Name:   "zyuou",
+		ID:   5,
+		Name: "zyuou",
 		Extra: map[string]any{
 			service.UnsupportedModelsExtraKey: map[string]any{
 				"gpt-image-1": map[string]any{"status": 404, "count": 2, "reason": "upstream_404_model_not_found"},

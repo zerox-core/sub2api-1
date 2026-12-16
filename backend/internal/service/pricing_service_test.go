@@ -604,10 +604,10 @@ func TestBillingService_Gemini4ThinkingTierFallbacksAreBillable(t *testing.T) {
 	tokens := UsageTokens{InputTokens: 1_000_000, OutputTokens: 1_000_000, CacheReadTokens: 1_000_000}
 
 	cases := []struct {
-		baseModel  string
-		input      float64
-		output     float64
-		cacheRead  float64
+		baseModel string
+		input     float64
+		output    float64
+		cacheRead float64
 	}{
 		{"gemini-4-argon", 2.0, 10.0, 0.1},
 		{"gemini-4-carbon", 2.0, 10.0, 0.1},

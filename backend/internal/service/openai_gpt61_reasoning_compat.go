@@ -26,7 +26,7 @@ func normalizeGPT61CompatReasoning(body []byte, upstreamModel, effortPath string
 		value := gjson.GetBytes(body, path)
 		hasExplicitEffort = hasExplicitEffort || strings.TrimSpace(value.String()) != ""
 		unsupported := strings.EqualFold(strings.TrimSpace(value.String()), "none") || strings.EqualFold(strings.TrimSpace(value.String()), "minimal")
-		if !unsupported && !(disabled && value.Exists()) {
+		if !unsupported && (!disabled || !value.Exists()) {
 			continue
 		}
 		var err error
