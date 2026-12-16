@@ -24,18 +24,6 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	if shouldForwardOpenAIResponsesViaRawChatCompletions(account) {
 		SetActualOpenAIUpstreamEndpoint(c, "/v1/chat/completions")
 	}
-	filteredBody, filterErr := filterOpenAIResponsesNoneReasoningEffortForAccount(account, body)
-	if filterErr != nil {
-		return nil, filterErr
-	}
-	body = filteredBody
-	// 思考挡位裁剪必须放在最前面：后面按 passthrough / codex transform / 原生
-	// ChatCompletions 分流，任何一条分支都可能把不支持的档位原样送到上游，
-	// 上游对 gpt-6.2-sol 的 ultra 会直接 400 "Invalid value: 'ultra'"。
-	// 这里统一在入口处归一化，避免每条分支各改一遍。
-	if clampedBody, didClamp := clampOpenAIReasoningEffortBodyForModel(body, account, upstreamModelHintFromBody(body)); didClamp {
-		body = clampedBody
-	}
 	clearGrokResponsesClientToolMapping(c)
 	clearOpenAIResponsesClientToolMapping(c)
 	clearOpenAIResponsesNamespaceNames(c)
@@ -63,6 +51,43 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			},
 		})
 		return nil, errors.New("codex_cli_only restriction: only codex official clients are allowed")
+	}
+
+	// Resolve the actual route before filtering "none" or clamping efforts.
+	// A Chat Completions fallback must ignore both compact overrides.
+	routingModel := upstreamRoutingModel(account, body, "")
+	if account.IsOpenCodeGo() && IsOpenCodeUnsupportedModel(routingModel) {
+		return nil, writeOpenCodeUnsupportedModelError(c, false, routingModel)
+	}
+	upstreamProtocol := APIProtocolResponses
+	if account.Platform != PlatformGrok {
+		upstreamProtocol = s.resolveUpstreamProtocolFor(ctx, account, APIProtocolResponses, routingModel)
+	}
+	requestedHint := upstreamModelHintFromBody(body)
+	compactPath := isOpenAIResponsesCompactPath(c)
+	reasoningModel := resolveOpenAIAccountUpstreamModelForRequest(account, requestedHint, compactPath)
+	if upstreamProtocol == APIProtocolChatCompletions {
+		reasoningModel = resolveMappedUpstreamModel(account, body, "")
+	} else if compactPath && upstreamProtocol == APIProtocolResponses {
+		if override := s.resolveOpenAICompactFallbackModel(account, requestedHint); override != "" {
+			reasoningModel = override
+		}
+	}
+	compatBody, compatErr := normalizeGPT61CompatReasoning(body, reasoningModel, "reasoning.effort")
+	if compatErr != nil {
+		return nil, compatErr
+	}
+	filteredBody, filterErr := filterOpenAIResponsesNoneReasoningEffortForAccount(account, compatBody)
+	if filterErr != nil {
+		return nil, filterErr
+	}
+	body = filteredBody
+	// 思考挡位裁剪必须放在最前面：后面按 passthrough / codex transform / 原生
+	// ChatCompletions 分流，任何一条分支都可能把不支持的档位原样送到上游，
+	// 上游对 gpt-6.2-sol 的 ultra 会直接 400 "Invalid value: 'ultra'"。
+	// 这里统一在入口处归一化，避免每条分支各改一遍。
+	if clampedBody, didClamp := clampOpenAIReasoningEffortBodyForModel(body, account, reasoningModel); didClamp {
+		body = clampedBody
 	}
 
 	normalizedBody, normalized, err := normalizeOpenAICodexCompactReasoningEffortForAccount(c, account, body)
@@ -119,7 +144,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	// 仅允许 WS 入站请求走 WS 上游，避免出现 HTTP -> WS 协议混用。
 	wsDecision = resolveOpenAIWSDecisionByClientTransport(wsDecision, GetOpenAIClientTransport(c))
 	passthroughEnabled := account.IsOpenAIPassthroughEnabled()
-	compactPath := isOpenAIResponsesCompactPath(c)
+
 	if shouldFlattenOpenAIResponsesNamespaces(account, wsDecision.Transport, passthroughEnabled, compactPath) {
 		body, err = flattenOpenAIResponsesNamespaces(c, body)
 		if err != nil {
@@ -184,13 +209,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		originalModel = reqModel
 	}
 
-	// 上游协议统一由 resolveUpstreamProtocol 判定（按模型分流时带上游模型目录）。OpenAI API Key 账号只会落到
-	// Responses / Chat Completions，上面的归一化对两条路径都生效。
-	routingModel := upstreamRoutingModel(account, body, "")
-	if account.IsOpenCodeGo() && IsOpenCodeUnsupportedModel(routingModel) {
-		return nil, writeOpenCodeUnsupportedModelError(c, false, routingModel)
-	}
-	switch s.resolveUpstreamProtocolFor(ctx, account, APIProtocolResponses, routingModel) {
+	switch upstreamProtocol {
 	case APIProtocolAnthropic:
 		// Responses 客户端 × Anthropic 上游：转成 Anthropic 请求走原生端点。不能落到
 		// raw-CC 分支——其 URL 构造会把 anthropic base 当 CC base 用。

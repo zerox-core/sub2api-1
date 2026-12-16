@@ -16,7 +16,8 @@ func unsupportedRecordAccount(records AccountUnsupportedModels) *Account {
 }
 
 func TestRecordUnsupportedModelNeedsThreshold(t *testing.T) {
-	now := time.Date(2026, 10, 15, 12, 0, 0, 0, time.UTC)
+	// IsModelMarkedUnsupported checks expiry against the wall clock.
+	now := time.Now().UTC().Add(-time.Minute)
 
 	records, changed := recordUnsupportedModel(nil, "gpt-image-1", 404, "upstream_404_model_not_found", now)
 	require.True(t, changed)

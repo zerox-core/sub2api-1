@@ -116,7 +116,7 @@ func TestCompatibleImagesForwardGemini(t *testing.T) {
 				require.Equal(t, "preserved", r.FormValue("custom_field"))
 				file, _, err := r.FormFile("image")
 				require.NoError(t, err)
-				defer file.Close()
+				defer func() { require.NoError(t, file.Close()) }()
 				data, err := io.ReadAll(file)
 				require.NoError(t, err)
 				require.Equal(t, "original-image-bytes", string(data))
@@ -138,13 +138,29 @@ func TestCompatibleImagesNativeAccountsRejectGeminiBeforeForwarding(t *testing.T
 					account.Credentials["model_mapping"] = map[string]any{"gpt-image-2": model}
 					model = "gpt-image-2"
 				}
-				c, _ := gin.CreateTestContext(httptest.NewRecorder())
-				c.Request = httptest.NewRequest(http.MethodPost, openAIImagesGenerationsEndpoint, nil)
-				upstream := &httpUpstreamRecorder{}
-				svc := &OpenAIGatewayService{httpUpstream: upstream}
-				_, err := svc.ForwardImages(context.Background(), c, account, nil, &OpenAIImagesRequest{Model: model}, "")
-				require.ErrorContains(t, err, "images endpoint requires an image model")
-				require.Empty(t, upstream.requests)
+				body := []byte(fmt.Sprintf(`{"model":%q,"prompt":"draw"}`, model))
+				c, _ := newOpenAIImagesTestContext(t, body)
+				upstream := &httpUpstreamRecorder{resp: &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": {"text/event-stream"}},
+					Body:       io.NopCloser(strings.NewReader("data: {\"type\":\"response.completed\",\"response\":{\"output\":[{\"type\":\"image_generation_call\",\"result\":\"aGVsbG8=\"}]}}\n\n")),
+				}}
+				svc := newOpenAIImagesTestService(upstream)
+				parsed, err := svc.ParseOpenAIImagesRequest(c, body)
+				require.NoError(t, err)
+				result, err := svc.ForwardImages(context.Background(), c, account, body, parsed, "")
+				if !mapping {
+					require.ErrorContains(t, err, "images endpoint requires an image model")
+					require.Empty(t, upstream.requests)
+					return
+				}
+				// Native requests still require a valid public name, but an explicit
+				// account mapping may select a provider-specific upstream tool.
+				require.NoError(t, err)
+				require.Equal(t, "gpt-image-2", result.Model)
+				require.Equal(t, "gemini-3-pro-image", result.UpstreamModel)
+				require.Equal(t, "gemini-3-pro-image", gjson.GetBytes(upstream.lastBody, "tools.0.model").String())
+				require.Equal(t, 1, result.ImageCount)
 			})
 		}
 	}

@@ -147,7 +147,7 @@ func (r *portalEcosystemRepository) RedeemWeeklyResetCard(ctx context.Context, u
 		var id int64
 		var paid int64
 		if err := rows.Scan(&id, &paid); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return 0, err
 		}
 		usages = append(usages, service.WeeklyUsageRow{
@@ -155,7 +155,7 @@ func (r *portalEcosystemRepository) RedeemWeeklyResetCard(ctx context.Context, u
 			PaidCents:  paid,
 		})
 	}
-	rows.Close()
+	_ = rows.Close()
 	if err := rows.Err(); err != nil {
 		return 0, err
 	}
@@ -205,7 +205,7 @@ func (r *portalEcosystemRepository) ReorderActiveCards(ctx context.Context, user
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	total := len(orderedCardIDs)
 	for i, cardID := range orderedCardIDs {
@@ -266,7 +266,7 @@ func (r *portalEcosystemRepository) GetReferencePricing(ctx context.Context, sku
 	if err != nil {
 		return service.ReferencePricing{}, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	trades := make([]service.MarketTrade, 0)
 	for rows.Next() {
 		var tr service.MarketTrade
@@ -303,12 +303,12 @@ func (r *portalEcosystemRepository) GetOrderbook(ctx context.Context, skuCode st
 		var a service.MarketListing
 		if err := askRows.Scan(&a.ID, &a.CardID, &a.SellerID, &a.SellerName, &a.SKUCode,
 			&a.PriceCents, &a.Status, &a.Version, &a.CreatedAt, &a.UpdatedAt); err != nil {
-			askRows.Close()
+			_ = askRows.Close()
 			return nil, err
 		}
 		asks = append(asks, a)
 	}
-	askRows.Close()
+	_ = askRows.Close()
 	if err := askRows.Err(); err != nil {
 		return nil, err
 	}
@@ -329,12 +329,12 @@ func (r *portalEcosystemRepository) GetOrderbook(ctx context.Context, skuCode st
 		var b service.MarketBuyOrder
 		if err := bidRows.Scan(&b.ID, &b.BuyerID, &b.BuyerName, &b.SKUCode,
 			&b.PriceCents, &b.Qty, &b.FilledQty, &b.FrozenCents, &b.Status, &b.Version, &b.CreatedAt, &b.UpdatedAt); err != nil {
-			bidRows.Close()
+			_ = bidRows.Close()
 			return nil, err
 		}
 		bids = append(bids, b)
 	}
-	bidRows.Close()
+	_ = bidRows.Close()
 	if err := bidRows.Err(); err != nil {
 		return nil, err
 	}
@@ -352,12 +352,12 @@ func (r *portalEcosystemRepository) GetOrderbook(ctx context.Context, skuCode st
 		var tr service.MarketTrade
 		if err := tradeRows.Scan(&tr.ID, &tr.SKUCode, &tr.ListingID, &tr.BuyOrderID, &tr.CardID,
 			&tr.BuyerID, &tr.SellerID, &tr.PriceCents, &tr.Qty, &tr.CreatedAt); err != nil {
-			tradeRows.Close()
+			_ = tradeRows.Close()
 			return nil, err
 		}
 		trades = append(trades, tr)
 	}
-	tradeRows.Close()
+	_ = tradeRows.Close()
 	if err := tradeRows.Err(); err != nil {
 		return nil, err
 	}
@@ -394,7 +394,7 @@ func (r *portalEcosystemRepository) ListMarketSKUs(ctx context.Context, userID i
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := make([]service.MarketSKU, 0)
 	for rows.Next() {
 		var sku service.MarketSKU
@@ -415,7 +415,7 @@ func (r *portalEcosystemRepository) ListMyListings(ctx context.Context, sellerID
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := make([]service.MarketListing, 0)
 	for rows.Next() {
 		var l service.MarketListing
@@ -433,7 +433,7 @@ func (r *portalEcosystemRepository) BatchListCards(ctx context.Context, sellerID
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	// Sort by card_id ASC for deterministic lock order
 	sorted := append([]service.ListingInput(nil), items...)
@@ -478,7 +478,7 @@ func (r *portalEcosystemRepository) BatchRepriceListings(ctx context.Context, se
 	if err != nil {
 		return 0, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	sorted := append([]service.RepriceInput(nil), updates...)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].ListingID < sorted[j].ListingID })
@@ -510,7 +510,7 @@ func (r *portalEcosystemRepository) BatchCancelListings(ctx context.Context, sel
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	sorted := append([]int64(nil), listingIDs...)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
@@ -581,12 +581,12 @@ func (r *portalEcosystemRepository) CancelAllMyListings(ctx context.Context, sel
 	for rows.Next() {
 		var id int64
 		if err := rows.Scan(&id); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return nil, err
 		}
 		ids = append(ids, id)
 	}
-	rows.Close()
+	_ = rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
@@ -630,7 +630,7 @@ func (r *portalEcosystemRepository) SweepBuy(
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	// Step 1: Select and lock candidate active listings (skipping own listings)
 	var rows *sql.Rows
@@ -665,17 +665,17 @@ func (r *portalEcosystemRepository) SweepBuy(
 	for rows.Next() {
 		var f fillRow
 		if err := rows.Scan(&f.listingID, &f.cardID, &f.sellerID, &f.priceCents); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return nil, err
 		}
 		fills = append(fills, f)
 		if f.priceCents > math.MaxInt64-totalCents {
-			rows.Close()
+			_ = rows.Close()
 			return nil, service.ErrPortalInvalidInput
 		}
 		totalCents += f.priceCents
 	}
-	rows.Close()
+	_ = rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
@@ -781,7 +781,7 @@ func (r *portalEcosystemRepository) PlaceBuyOrder(ctx context.Context, buyerID i
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	freezeCents := priceCents * int64(qty)
 	freezeDollars := centsToDollars(freezeCents)
@@ -826,7 +826,7 @@ func (r *portalEcosystemRepository) CancelBuyOrder(ctx context.Context, buyerID,
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	var frozenCents int64
 	err = tx.QueryRowContext(ctx, `
@@ -864,7 +864,7 @@ func (r *portalEcosystemRepository) ListMyBuyOrders(ctx context.Context, buyerID
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := make([]service.MarketBuyOrder, 0)
 	for rows.Next() {
 		var o service.MarketBuyOrder
@@ -886,7 +886,7 @@ func (r *portalEcosystemRepository) GetCandles(ctx context.Context, skuCode, per
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	bars := make([]service.CandleBar, 0, limit)
 	for rows.Next() {
 		var b service.CandleBar
@@ -925,7 +925,7 @@ func (r *portalEcosystemRepository) ListPriceAlerts(ctx context.Context, userID 
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := make([]service.PriceAlert, 0)
 	for rows.Next() {
 		var a service.PriceAlert
@@ -951,7 +951,7 @@ func (r *portalEcosystemRepository) ListActiveAlertsBySKU(ctx context.Context, s
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := make([]service.PriceAlert, 0)
 	for rows.Next() {
 		var a service.PriceAlert
@@ -974,7 +974,7 @@ func (r *portalEcosystemRepository) MarkAlertsTriggered(ctx context.Context, ale
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := make([]service.PriceAlert, 0)
 	for rows.Next() {
 		var a service.PriceAlert
@@ -1028,7 +1028,7 @@ func (r *portalEcosystemRepository) ListFriends(ctx context.Context, userID int6
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := make([]service.Friendship, 0)
 	for rows.Next() {
 		var f service.Friendship
@@ -1114,7 +1114,7 @@ func (r *portalEcosystemRepository) ListTransfers(ctx context.Context, userID in
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := make([]service.CardTransfer, 0)
 	for rows.Next() {
 		var tr service.CardTransfer
@@ -1134,7 +1134,7 @@ func (r *portalEcosystemRepository) CreateTransfer(ctx context.Context, fromUser
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	for _, cid := range cardIDs {
 		res, err := tx.ExecContext(ctx, `
@@ -1185,7 +1185,7 @@ func (r *portalEcosystemRepository) RespondTransfer(ctx context.Context, actorID
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	var tr service.CardTransfer
 	err = tx.QueryRowContext(ctx, `
@@ -1246,7 +1246,7 @@ func (r *portalEcosystemRepository) ExpirePendingTransfers(ctx context.Context, 
 	if err != nil {
 		return 0, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	rows, err := tx.QueryContext(ctx, `
 		UPDATE card_transfers
@@ -1264,12 +1264,12 @@ func (r *portalEcosystemRepository) ExpirePendingTransfers(ctx context.Context, 
 	for rows.Next() {
 		var er expiredRow
 		if err := rows.Scan(&er.id, &er.fromUserID); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return 0, err
 		}
 		list = append(list, er)
 	}
-	rows.Close()
+	_ = rows.Close()
 	if err := rows.Err(); err != nil {
 		return 0, err
 	}
@@ -1299,7 +1299,7 @@ func (r *portalEcosystemRepository) ListDMMessages(ctx context.Context, userID, 
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := make([]service.DMMessage, 0)
 	for rows.Next() {
 		var m service.DMMessage
@@ -1344,7 +1344,7 @@ func (r *portalEcosystemRepository) ListCommunityPosts(ctx context.Context, view
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := make([]service.CommunityPost, 0)
 	for rows.Next() {
 		var p service.CommunityPost
@@ -1390,7 +1390,7 @@ func (r *portalEcosystemRepository) ToggleCommunityReaction(ctx context.Context,
 	if err != nil {
 		return false, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	var lockedID int64
 	if err := tx.QueryRowContext(ctx, `SELECT id FROM community_posts WHERE id=$1 FOR UPDATE`, postID).Scan(&lockedID); errors.Is(err, sql.ErrNoRows) {
@@ -1434,7 +1434,7 @@ func (r *portalEcosystemRepository) ListCommunityComments(ctx context.Context, p
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := make([]service.CommunityComment, 0)
 	for rows.Next() {
 		var c service.CommunityComment
@@ -1451,7 +1451,7 @@ func (r *portalEcosystemRepository) AddCommunityComment(ctx context.Context, aut
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	var c service.CommunityComment
 	if err := tx.QueryRowContext(ctx, `
@@ -1479,7 +1479,7 @@ func (r *portalEcosystemRepository) ListPoolNodes(ctx context.Context, userID in
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := make([]service.PoolNode, 0)
 	for rows.Next() {
 		var n service.PoolNode
@@ -1527,7 +1527,7 @@ func (r *portalEcosystemRepository) ListPoolShares(ctx context.Context, ownerID 
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := make([]service.PoolRevenueShare, 0)
 	for rows.Next() {
 		var s service.PoolRevenueShare
@@ -1545,7 +1545,7 @@ func (r *portalEcosystemRepository) RecordPoolShare(ctx context.Context, ownerID
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	var s service.PoolRevenueShare
 	if err := tx.QueryRowContext(ctx, `
@@ -1579,7 +1579,7 @@ func (r *portalEcosystemRepository) ReversePoolShare(ctx context.Context, ownerI
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	var shareCents, refundedCents int64
 	err = tx.QueryRowContext(ctx, `
@@ -1619,7 +1619,7 @@ func (r *portalEcosystemRepository) SettleMaturedPoolShares(ctx context.Context,
 	if err != nil {
 		return 0, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	rows, err := tx.QueryContext(ctx, `
 		UPDATE user_pool_revenue_shares
@@ -1638,12 +1638,12 @@ func (r *portalEcosystemRepository) SettleMaturedPoolShares(ctx context.Context,
 	for rows.Next() {
 		var d dueRow
 		if err := rows.Scan(&d.id, &d.ownerID, &d.dueCents); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return 0, err
 		}
 		list = append(list, d)
 	}
-	rows.Close()
+	_ = rows.Close()
 	if err := rows.Err(); err != nil {
 		return 0, err
 	}

@@ -205,7 +205,7 @@ func TestGatewayCodexModels_NonOpenAIGroupsUseMappedModels(t *testing.T) {
 			platform:   service.PlatformDeepseek,
 			model:      "deepseek-v4-pro",
 			efforts:    []string{"low", "high", "max"},
-			modalities: []string{"text"},
+			modalities: []string{"text", "image"},
 		},
 		{
 			name:       "provider-qualified Claude",

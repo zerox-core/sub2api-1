@@ -1157,11 +1157,12 @@ func appendFirstMessageTextsFromRaw(builder *strings.Builder, raw []byte) bool {
 		}
 		parts := msg.Get("parts")
 		if parts.IsArray() {
+			// Gemini may split the first user message into several text parts.
+			// Keep the whole anchor, but never include subsequent turns.
 			parts.ForEach(func(_, part gjson.Result) bool {
 				if text := part.Get("text").String(); text != "" {
 					_, _ = builder.WriteString(text)
 					written = true
-					return false
 				}
 				return true
 			})

@@ -1194,7 +1194,8 @@ func TestUpdateAccountModelRateLimitInCache_PreservesExistingExtra(t *testing.T)
 
 	// 验证已有数据被保留
 	require.Equal(t, "existing_value", account.Extra["existing_key"])
-	limits := account.Extra["model_rate_limits"].(map[string]any)
+	limits, ok := account.Extra["model_rate_limits"].(map[string]any)
+	require.True(t, ok)
 	require.NotNil(t, limits["gemini-3-flash"])
 	require.NotNil(t, limits["claude-sonnet-4-5"])
 }
@@ -1312,9 +1313,13 @@ func TestAntigravityGeneric429RequiresLimitEvidence(t *testing.T) {
 			svc.handleUpstreamError(context.Background(), "[test]", account, 429, header, body, "gemini-4-hydrogen-medium", 12, "", false)
 			require.Empty(t, repo.rateCalls)
 			if tc.wantModelCooldown {
-				require.Len(t, repo.modelRateLimitCalls, 1)
-				require.Equal(t, "gemini-4-hydrogen-medium", repo.modelRateLimitCalls[0].modelKey)
-				require.WithinDuration(t, time.Now().Add(20*time.Second), repo.modelRateLimitCalls[0].resetAt, 2*time.Second)
+				require.Len(t, repo.modelRateLimitCalls, 2)
+				var keys []string
+				for _, call := range repo.modelRateLimitCalls {
+					keys = append(keys, call.modelKey)
+					require.WithinDuration(t, time.Now().Add(20*time.Second), call.resetAt, 2*time.Second)
+				}
+				require.ElementsMatch(t, []string{"gemini-4-hydrogen-medium", "antigravity:gemini"}, keys)
 			} else {
 				require.Empty(t, repo.modelRateLimitCalls)
 			}

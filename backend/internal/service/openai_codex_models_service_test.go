@@ -340,7 +340,7 @@ func TestNewConfiguredCodexModelDescriptorUsesProviderMetadataAndSafeFallback(t 
 	require.NotNil(t, gpt56.DefaultReasoningLevel)
 	require.Equal(t, "low", *gpt56.DefaultReasoningLevel)
 	require.Equal(t, configuredCodexGPTReasoningLevels("gpt-5.6-sol"), gpt56.SupportedReasoningLevels)
-	require.Equal(t, []string{"low", "medium", "high", "xhigh", "max", "ultra"}, effortsFromConfiguredCodexLevels(gpt56.SupportedReasoningLevels))
+	require.Equal(t, []string{"low", "medium", "high", "xhigh", "max"}, effortsFromConfiguredCodexLevels(gpt56.SupportedReasoningLevels))
 	require.True(t, gpt56.SupportsParallelToolCalls)
 	require.True(t, gpt56.SupportVerbosity)
 	require.Equal(t, []string{"text"}, gpt56.InputModalities)
@@ -476,10 +476,13 @@ func TestBuildCodexModelsManifestKeepsKnownReasoningChoices(t *testing.T) {
 	require.Equal(t, "low", models[0]["default_reasoning_level"])
 	levels, ok := models[0]["supported_reasoning_levels"].([]any)
 	require.True(t, ok)
-	require.Len(t, levels, 6)
-	firstLevel, ok := levels[0].(map[string]any)
-	require.True(t, ok)
-	require.NotEqual(t, "none", firstLevel["effort"])
+	want := []string{"low", "medium", "high", "xhigh", "max"}
+	require.Len(t, levels, len(want))
+	for i, raw := range levels {
+		level, ok := raw.(map[string]any)
+		require.True(t, ok)
+		require.Equal(t, want[i], level["effort"])
+	}
 }
 
 // Scenario: 支持 Fast 的 GPT 型号在目录中声明 priority service tier。

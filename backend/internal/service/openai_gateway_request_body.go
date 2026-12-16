@@ -236,7 +236,18 @@ func supportedReasoningEffortsForModel(model string) []string {
 	if m == "" || !strings.HasPrefix(m, "gpt-") {
 		return nil
 	}
-	// GPT-6.2 / 6.1 这一代：不支持 none 与 minimal，也没有 ultra。
+	// The GPT-6.2 constraints do not apply to earlier GPT-5 models.
+	// GPT-5 uses none for disabled thinking (including minimal requests).
+	if m == "gpt-5" || strings.HasPrefix(m, "gpt-5.") || strings.HasPrefix(m, "gpt-5-") {
+		levels := []string{"none", "low", "medium", "high", "xhigh", "max"}
+		if getNormalizedCodexModel(m) == "gpt-5.6-terra" {
+			levels = append(levels, "ultra")
+		}
+		return levels
+	}
+	if openai.IsGPT61TerraModelSpelling(m) {
+		return []string{"low", "medium", "high", "xhigh", "max", "ultra"}
+	}
 	return []string{"low", "medium", "high", "xhigh", "max"}
 }
 
