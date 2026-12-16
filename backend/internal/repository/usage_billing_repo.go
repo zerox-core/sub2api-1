@@ -120,7 +120,7 @@ func settleModelTokenCards(ctx context.Context, tx *sql.Tx, cmd *service.UsageBi
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	cardIDs := make([]int64, 0, len(ids))
 	for rows.Next() {
 		var r service.ModelTokenCardReservation

@@ -75,7 +75,9 @@ func TestClearUnsupportedModelsReleasesSingleModel(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &payload))
 	require.Equal(t, records["gpt-5.4"].Count, 2)
-	require.NotContains(t, payload.Data.Extra[service.UnsupportedModelsExtraKey].(map[string]any), "gpt-image-1")
+	extraUnsupported, ok := payload.Data.Extra[service.UnsupportedModelsExtraKey].(map[string]any)
+	require.True(t, ok)
+	require.NotContains(t, extraUnsupported, "gpt-image-1")
 }
 
 // 放行最后一条时写 nil，让仓储把 extra 里的键删掉，而不是留下空对象。

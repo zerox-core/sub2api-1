@@ -84,7 +84,7 @@ LIMIT $2 OFFSET $3`
 	if err != nil {
 		return nil, 0, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	items := make([]service.RewardCardPickerUser, 0, limit)
 	for rows.Next() {
@@ -134,7 +134,7 @@ LIMIT $2`
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	items := make([]service.RewardCardPickerModel, 0)
 	for rows.Next() {
@@ -160,7 +160,7 @@ func (r *modelTokenCardRepository) GrantWithNotifications(ctx context.Context, i
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	// The cards table has no user FK. Keep the owner and personal email snapshot
 	// stable until the card and both notification records have committed.

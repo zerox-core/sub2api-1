@@ -64,14 +64,20 @@ func reserveRewardAttempt(c *gin.Context, account *service.Account, key *service
 	if !ok {
 		return nil
 	}
-	a := value.(*rewardAttempt)
+	a, ok := value.(*rewardAttempt)
+	if !ok {
+		return nil
+	}
 	a.done()
 	a.done = inflightNoop
 	if key == nil {
 		key, sub = a.key, a.sub
 	}
 	ctx := c.Request.Context()
-	resolver := a.estimator.(rewardModelResolver)
+	resolver, ok := a.estimator.(rewardModelResolver)
+	if !ok {
+		return nil
+	}
 	forward := a.req.Model
 	if a.route.mapping.Mapped {
 		forward = a.route.mapping.MappedModel
