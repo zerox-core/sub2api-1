@@ -162,7 +162,6 @@ type RewardCardRepository interface {
 	ListPickerUsers(ctx context.Context, search, sortBy, order string, limit, offset int) ([]RewardCardPickerUser, int64, error)
 	ListPickerModels(ctx context.Context, search string, limit int) ([]RewardCardPickerModel, error)
 	ActivateCard(ctx context.Context, cardID, userID int64) (*ModelTokenCard, error)
-	SplitCard(ctx context.Context, cardID, userID int64, parts int) ([]*ModelTokenCard, error)
 	ListAdminDetailed(ctx context.Context, filter AdminRewardCardFilter) ([]AdminRewardCardItem, int64, error)
 	GetAdminSummary(ctx context.Context, filter AdminRewardCardFilter) (*AdminRewardCardSummary, error)
 	GetAdminCardLedgerDetail(ctx context.Context, cardID int64, limit, offset int) (*AdminRewardCardLedgerDetail, error)
@@ -214,13 +213,6 @@ func (s *RewardCardService) ActivateCard(ctx context.Context, cardID, userID int
 		return nil, ErrModelTokenCardInvalid
 	}
 	return s.rewards.ActivateCard(ctx, cardID, userID)
-}
-
-func (s *RewardCardService) SplitCard(ctx context.Context, cardID, userID int64, parts int) ([]*ModelTokenCard, error) {
-	if cardID <= 0 || userID <= 0 || parts < 2 || parts > 10 {
-		return nil, ErrModelTokenCardInvalid
-	}
-	return s.rewards.SplitCard(ctx, cardID, userID, parts)
 }
 
 func validateAdminRewardCardFilter(filter *AdminRewardCardFilter) error {

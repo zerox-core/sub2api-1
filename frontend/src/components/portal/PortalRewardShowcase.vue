@@ -62,18 +62,40 @@ const activeRealCards = computed(() =>
   realCards.value.filter((c) => c.status === 'active'),
 )
 
-const sealedCount = computed(() => {
-  if (isMock) return p.sealed.length
-  return realCards.value.filter((c) => c.status === 'pending_claim').length
-})
+const sealedRealCards = computed(() =>
+  realCards.value.filter((c) => c.status === 'sealed'),
+)
+
+const pendingRealCards = computed(() =>
+  realCards.value.filter((c) => c.status === 'pending_claim'),
+)
 
 const activeCount = computed(() => (isMock ? p.active.length : activeRealCards.value.length))
+const sealedCount = computed(() => (isMock ? p.sealed.length : sealedRealCards.value.length))
+const pendingCount = computed(() => (isMock ? 0 : pendingRealCards.value.length))
+
+const statusBadgeText = computed(() => {
+  if (activeCount.value > 0 && sealedCount.value > 0) {
+    return `${activeCount.value} 生效 · ${sealedCount.value} 未启用`
+  }
+  if (activeCount.value > 0) return `${activeCount.value} 张生效中`
+  if (sealedCount.value > 0) return `${sealedCount.value} 张未启用`
+  return '0 张可用'
+})
+
+const vaultLinkText = computed(() => {
+  if (pendingCount.value > 0 && sealedCount.value > 0) {
+    return `卡包 (${pendingCount.value} 待领 · ${sealedCount.value} 未启用)`
+  }
+  if (pendingCount.value > 0) return `卡包 (${pendingCount.value} 待领)`
+  return `卡包 (${sealedCount.value} 未启用)`
+})
 
 const showcaseCards = computed<ModelTokenCard[]>(() => {
   if (isMock) {
-    return p.active.slice(0, 5).map((card, idx) => toModelTokenCard(card, idx))
+    return [...p.active, ...p.sealed].slice(0, 8).map((card, idx) => toModelTokenCard(card, idx))
   }
-  return activeRealCards.value.slice(0, 5)
+  return [...activeRealCards.value, ...sealedRealCards.value].slice(0, 8)
 })
 
 const activeCard = computed(() => {
@@ -82,12 +104,32 @@ const activeCard = computed(() => {
   return showcaseCards.value[idx]
 })
 
-const totalActiveEtoken = computed(() => {
-  if (isMock) return sum(p.active, (c) => c.left)
-  return activeRealCards.value.reduce((acc, c) => {
+function sumRemainingEtoken(cards: ModelTokenCard[]) {
+  return cards.reduce((acc, c) => {
     const remUnits = Math.max(0, c.total_units - c.used_units - c.reserved_units)
     return acc + Math.round(remUnits / 10)
   }, 0)
+}
+
+const totalActiveEtoken = computed(() => {
+  if (isMock) return sum(p.active, (c) => c.left)
+  return sumRemainingEtoken(activeRealCards.value)
+})
+
+const totalSealedEtoken = computed(() => {
+  if (isMock) return sum(p.sealed, (c) => c.left)
+  return sumRemainingEtoken(sealedRealCards.value)
+})
+
+const totalDisplayEtoken = computed(() => totalActiveEtoken.value + totalSealedEtoken.value)
+
+const balanceCaption = computed(() => {
+  if (activeCount.value > 0 && sealedCount.value > 0) {
+    return `生效 ${number(totalActiveEtoken.value)} · 未启用 ${number(totalSealedEtoken.value)}`
+  }
+  if (activeCount.value > 0) return '生效中总余额 · 缓存越高越耐用'
+  if (sealedCount.value > 0) return '未启用总额度 · 可交易或手动启用'
+  return '可用总余额 · 缓存越高越耐用'
 })
 
 function prevCard() {
@@ -106,10 +148,10 @@ function nextCard() {
     <div class="line">
       <div class="flex items-center gap-2">
         <h3>我的奖励卡</h3>
-        <span class="tag">{{ activeCount }} 张生效中</span>
+        <span class="tag">{{ statusBadgeText }}</span>
       </div>
       <RouterLink class="link" to="/reward-cards">
-        卡包 ({{ sealedCount }} 封存)<Icon name="chevronRight" size="sm" />
+        {{ vaultLinkText }}<Icon name="chevronRight" size="sm" />
       </RouterLink>
     </div>
 
@@ -119,13 +161,13 @@ function nextCard() {
       </Transition>
     </div>
     <p v-else class="py-8 text-center text-xs text-[var(--muted)]">
-      {{ loading ? '正在加载奖励卡…' : '暂无生效中的奖励卡，可前往卡包拆封或交易市场获取' }}
+      {{ loading ? '正在加载奖励卡…' : '暂无可用奖励卡，可前往卡包拆封或交易市场获取' }}
     </p>
 
     <div class="showcase-footer">
       <div class="min-w-0">
-        <small class="block text-[11px] text-[var(--muted)]">生效中总余额 · 缓存越高越耐用</small>
-        <strong class="text-sm font-semibold tabular-nums">{{ number(totalActiveEtoken) }} eToken</strong>
+        <small class="block text-[11px] text-[var(--muted)]">{{ balanceCaption }}</small>
+        <strong class="text-sm font-semibold tabular-nums">{{ number(totalDisplayEtoken) }} eToken</strong>
       </div>
 
       <div v-if="showcaseCards.length > 1" class="showcase-nav">

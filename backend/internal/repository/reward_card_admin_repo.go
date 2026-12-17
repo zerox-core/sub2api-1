@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
-	"github.com/lib/pq"
 )
 
 const adminRewardCardStatusExpr = `CASE
@@ -98,84 +97,6 @@ func (r *modelTokenCardRepository) ActivateCard(ctx context.Context, cardID, use
 		return nil, service.ErrModelTokenCardNotActivatable
 	}
 	return card, err
-}
-
-// SplitCard splits an unactivated (sealed), untouched card into N equal sealed child cards.
-// Minimum 100,000 units (10,000 eToken) per child card; clears sku_code on children because unit size changes.
-func (r *modelTokenCardRepository) SplitCard(ctx context.Context, cardID, userID int64, parts int) ([]*service.ModelTokenCard, error) {
-	const minSplitChildUnits = int64(100_000) // 10,000 eToken
-
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	parent, err := scanModelTokenCard(tx.QueryRowContext(ctx, `
-		SELECT `+modelTokenCardColumns+`
-		FROM user_model_token_cards
-		WHERE id = $1 AND user_id = $2
-		FOR UPDATE`, cardID, userID))
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, service.ErrModelTokenCardNotFound
-	}
-	if err != nil {
-		return nil, err
-	}
-
-	now := time.Now()
-	if parent.Status != service.ModelTokenCardStatusSealed ||
-		parent.UsedUnits != 0 || parent.ReservedUnits != 0 || parent.RevokedAt != nil ||
-		(parent.ExpiresAt != nil && !parent.ExpiresAt.After(now)) {
-		return nil, service.ErrModelTokenCardNotSplittable
-	}
-	if parent.TotalUnits%int64(parts) != 0 {
-		return nil, service.ErrModelTokenCardNotSplittable
-	}
-	childUnits := parent.TotalUnits / int64(parts)
-	if childUnits < minSplitChildUnits {
-		return nil, service.ErrModelTokenCardNotSplittable
-	}
-
-	res, err := tx.ExecContext(ctx, `
-		UPDATE user_model_token_cards
-		SET status = 'revoked', revoked_at = NOW(), updated_at = NOW()
-		WHERE id = $1 AND status = 'sealed' AND used_units = 0 AND reserved_units = 0`, parent.ID)
-	if err != nil {
-		return nil, err
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return nil, err
-	}
-	if n == 0 {
-		return nil, service.ErrModelTokenCardNotSplittable
-	}
-
-	children := make([]*service.ModelTokenCard, 0, parts)
-	for i := 0; i < parts; i++ {
-		code := service.GenerateRewardCardCode(now)
-		child, err := scanModelTokenCard(tx.QueryRowContext(ctx, `
-			INSERT INTO user_model_token_cards
-				(user_id, title, display_label, card_code, sku_code, theme, source, model_patterns, platforms,
-				 total_units, priority, status, weight_policy_version, starts_at, expires_at, claimed_at, created_by)
-			VALUES ($1, $2, $3, $4, NULL, $5, 'split', to_jsonb($6::text[]), COALESCE(to_jsonb($7::text[]), '[]'::jsonb),
-				$8, $9, 'sealed', $10, $11, $12, COALESCE($13, NOW()), $14)
-			RETURNING `+modelTokenCardColumns,
-			parent.UserID, parent.Title, parent.DisplayLabel, code, parent.Theme,
-			pq.Array(parent.ModelPatterns), pq.Array(parent.Platforms),
-			childUnits, parent.Priority, parent.WeightPolicyVersion,
-			parent.StartsAt, parent.ExpiresAt, parent.ClaimedAt, parent.CreatedBy))
-		if err != nil {
-			return nil, err
-		}
-		children = append(children, child)
-	}
-
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-	return children, nil
 }
 
 func (r *modelTokenCardRepository) ListAdminDetailed(ctx context.Context, filter service.AdminRewardCardFilter) ([]service.AdminRewardCardItem, int64, error) {
@@ -451,7 +372,7 @@ func (r *modelTokenCardRepository) GetAdminCardLedgerDetail(ctx context.Context,
 	if card.RevokedAt != nil {
 		events = append(events, service.AdminRewardCardEvent{
 			Kind:      "revoke",
-			Summary:   "卡片已撤销 / 拆分失效",
+			Summary:   "卡片已撤销",
 			ActorID:   card.UserID,
 			ActorName: firstNonEmpty(card.Username, card.UserEmail),
 			CreatedAt: *card.RevokedAt,

@@ -1,6 +1,16 @@
 import { apiClient } from './client'
 
-export type RewardCardTheme = 'obsidian-gold' | 'holo-prism' | 'cyber-cyan'
+export type RewardCardTheme =
+  | 'obsidian-gold'
+  | 'holo-prism'
+  | 'cyber-cyan'
+  | 'emerald-jade'
+  | 'crimson-velvet'
+  | 'royal-sapphire'
+  | 'rose-titanium'
+  | 'titanium-silver'
+  | 'amber-sunset'
+  | 'aurora-nebula'
 export type RewardCardStatus = 'pending_claim' | 'sealed' | 'listed' | 'active' | 'exhausted' | 'expired' | 'revoked'
 export type EmailPolicy = 'login_email' | 'notify_emails' | 'both' | 'none'
 
@@ -136,7 +146,7 @@ export interface GrantRewardCardRequest {
   total_tokens: number
   priority: number
   require_claim: boolean
-  initial_status?: 'pending_claim' | 'sealed' | 'active'
+  initial_status?: 'pending_claim' | 'active'
   expires_at: string | null
   notify_in_app: boolean
   email_policy: EmailPolicy
@@ -200,11 +210,6 @@ export async function activate(id: number) {
   return data
 }
 
-export async function split(id: number, parts: number) {
-  const { data } = await apiClient.post<{ cards: ModelTokenCard[] }>(`/reward-cards/${id}/split`, { parts })
-  return data
-}
-
 export async function ledgers(id: number, limit = 20, offset = 0) {
   const { data } = await apiClient.get<{ ledgers: ModelTokenCardLedger[]; total: number }>(
     `/reward-cards/${id}/ledgers`,
@@ -265,7 +270,6 @@ export const rewardCardsAPI = {
   list,
   claim,
   activate,
-  split,
   ledgers,
   adminList,
   adminSummary,

@@ -102,12 +102,6 @@ export const useRewardCardsStore = defineStore('rewardCards', () => {
     return card
   }
 
-  async function splitCard(id: number, parts: number) {
-    const { cards: children } = await rewardCardsAPI.split(id, parts)
-    await fetchCards()
-    return children ?? []
-  }
-
   function reset() {
     session++
     request++
@@ -131,7 +125,6 @@ export const useRewardCardsStore = defineStore('rewardCards', () => {
     fetchCards,
     claimCard,
     activateCard,
-    splitCard,
     reset
   }
 })

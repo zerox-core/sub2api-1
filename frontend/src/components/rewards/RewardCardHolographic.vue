@@ -163,6 +163,57 @@ const tilt = computed(() => {
   --metal: #73fffa;
   --edge: #80b4ff;
 }
+.emerald-jade {
+  --base: #051c16;
+  --glow: #0f6e52;
+  --metal: #6ef7c8;
+  --edge: #d9ff8f;
+}
+.crimson-velvet {
+  --base: #1f080f;
+  --glow: #9a1c3b;
+  --metal: #ff9eb5;
+  --edge: #ffd27d;
+}
+.royal-sapphire {
+  --base: #07122c;
+  --glow: #1e4ed8;
+  --metal: #93c5fd;
+  --edge: #e0f2fe;
+}
+.rose-titanium {
+  --base: #1d1218;
+  --glow: #9c4b68;
+  --metal: #f6c1cf;
+  --edge: #ffe8d6;
+}
+.titanium-silver {
+  --base: #14161c;
+  --glow: #4b5563;
+  --metal: #e2e8f0;
+  --edge: #ffffff;
+}
+.amber-sunset {
+  --base: #1f1006;
+  --glow: #c2410c;
+  --metal: #fdba74;
+  --edge: #fef08a;
+}
+.aurora-nebula {
+  --base: #0c0a24;
+  --glow: #0d9488;
+  --metal: #5eead4;
+  --edge: #c084fc;
+}
+.aurora-nebula .face {
+  background: radial-gradient(ellipse at 92% 24%, #0d9488cc, transparent 58%),
+    radial-gradient(ellipse at 14% 88%, #7c3aed99, transparent 55%),
+    repeating-linear-gradient(118deg, transparent 0 3px, #ffffff06 3px 4px), var(--base);
+}
+.titanium-silver .face {
+  background: radial-gradient(ellipse at 86% 24%, #94a3b859, transparent 60%),
+    repeating-linear-gradient(90deg, transparent 0 2px, #ffffff05 2px 3px), var(--base);
+}
 .face {
   isolation: isolate;
   border-radius: 5.2cqw;

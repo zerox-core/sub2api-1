@@ -183,7 +183,7 @@ func (r *modelTokenCardRepository) GrantWithNotifications(ctx context.Context, i
 		if card.Status == service.ModelTokenCardStatusPendingClaim {
 			mode, content = "popup", "您收到一张奖励卡，领取后将进入卡包（未启用，可交易或手动启用）。"
 		} else if card.Status == service.ModelTokenCardStatusSealed {
-			mode, content = "silent", "您收到一张奖励卡（未启用），可在卡包中手动启用、拆分或交易。"
+			mode, content = "silent", "您收到一张奖励卡（未启用），可在卡包中手动启用或交易。"
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO user_notifications
  (user_id,event_type,title,content,notify_mode,metadata,expires_at)

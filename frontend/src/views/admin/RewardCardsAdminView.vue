@@ -193,19 +193,32 @@
             <label class="min-w-0">
               <span class="input-label">发放初始状态</span>
               <select v-model="form.initialStatus" class="input">
-                <option value="sealed">未启用（默认推荐 · 可交易/可拆分/手动启用）</option>
-                <option value="pending_claim">待领取（用户领取后进入未启用状态）</option>
-                <option value="active">立即启用（直接进入 API 抵扣池）</option>
+                <option value="pending_claim">待领取（默认 · 拆封后进入未启用，可交易或手动启用）</option>
+                <option value="active">立即启用（跳过拆封，直接进入 API 抵扣池）</option>
               </select>
             </label>
-            <label class="min-w-0">
-              <span class="input-label">{{ t('rewardCards.admin.theme') }}</span>
-              <select v-model="form.theme" class="input">
-                <option value="obsidian-gold">{{ t('rewardCards.admin.gold') }}</option>
-                <option value="holo-prism">{{ t('rewardCards.admin.prism') }}</option>
-                <option value="cyber-cyan">{{ t('rewardCards.admin.cyan') }}</option>
+            <div class="min-w-0">
+              <label class="input-label" for="reward-card-theme-select">{{ t('rewardCards.admin.theme') }}</label>
+              <select id="reward-card-theme-select" v-model="form.theme" class="input">
+                <option v-for="item in themeOptions" :key="item.value" :value="item.value">
+                  {{ t(item.labelKey) }}
+                </option>
               </select>
-            </label>
+              <div class="mt-1.5 flex flex-wrap gap-1.5">
+                <button
+                  v-for="item in themeOptions"
+                  :key="item.value"
+                  type="button"
+                  :title="t(item.labelKey)"
+                  :aria-label="t(item.labelKey)"
+                  :aria-pressed="form.theme === item.value"
+                  class="h-5 w-5 rounded-full border-2 transition-transform hover:scale-110"
+                  :class="form.theme === item.value ? 'scale-110 border-primary-500 ring-2 ring-primary-500/40' : 'border-white/25'"
+                  :style="{ background: item.swatch }"
+                  @click="form.theme = item.value"
+                />
+              </div>
+            </div>
             <label class="min-w-0">
               <span class="input-label">{{ t('rewardCards.admin.email') }}</span>
               <select v-model="form.email" class="input">
@@ -972,6 +985,19 @@ const tokenPresets = [
   { label: '10M eToken', value: 10_000_000 }
 ]
 
+const themeOptions: Array<{ value: RewardCardTheme; labelKey: string; swatch: string }> = [
+  { value: 'obsidian-gold', labelKey: 'rewardCards.admin.gold', swatch: 'linear-gradient(135deg, #111116 15%, #ffda87 100%)' },
+  { value: 'holo-prism', labelKey: 'rewardCards.admin.prism', swatch: 'linear-gradient(135deg, #181336 10%, #ffbee9 60%, #86ffef 100%)' },
+  { value: 'cyber-cyan', labelKey: 'rewardCards.admin.cyan', swatch: 'linear-gradient(135deg, #031b2c 15%, #73fffa 100%)' },
+  { value: 'emerald-jade', labelKey: 'rewardCards.admin.emerald', swatch: 'linear-gradient(135deg, #051c16 15%, #6ef7c8 75%, #d9ff8f 100%)' },
+  { value: 'crimson-velvet', labelKey: 'rewardCards.admin.crimson', swatch: 'linear-gradient(135deg, #1f080f 15%, #ff9eb5 70%, #ffd27d 100%)' },
+  { value: 'royal-sapphire', labelKey: 'rewardCards.admin.sapphire', swatch: 'linear-gradient(135deg, #07122c 15%, #3b82f6 65%, #e0f2fe 100%)' },
+  { value: 'rose-titanium', labelKey: 'rewardCards.admin.rose', swatch: 'linear-gradient(135deg, #1d1218 15%, #f6c1cf 75%, #ffe8d6 100%)' },
+  { value: 'titanium-silver', labelKey: 'rewardCards.admin.silver', swatch: 'linear-gradient(135deg, #14161c 15%, #cbd5e1 75%, #ffffff 100%)' },
+  { value: 'amber-sunset', labelKey: 'rewardCards.admin.sunset', swatch: 'linear-gradient(135deg, #1f1006 15%, #f97316 65%, #fef08a 100%)' },
+  { value: 'aurora-nebula', labelKey: 'rewardCards.admin.aurora', swatch: 'linear-gradient(135deg, #0c0a24 10%, #5eead4 55%, #c084fc 100%)' }
+]
+
 const form = reactive({
   user: '' as number | '',
   title: '',
@@ -982,7 +1008,7 @@ const form = reactive({
   tokens: '' as number | '',
   expiry: '',
   theme: 'obsidian-gold' as RewardCardTheme,
-  initialStatus: 'sealed' as 'sealed' | 'pending_claim' | 'active',
+  initialStatus: 'pending_claim' as 'pending_claim' | 'active',
   popup: true,
   email: 'none' as EmailPolicy
 })
@@ -1029,8 +1055,7 @@ function cardUsedPercent(card: ModelTokenCard) {
 }
 
 const grantStatusHint = computed(() => {
-  if (form.initialStatus === 'sealed') return '发放后默认未启用（可交易/拆分，手动启用后抵扣）'
-  if (form.initialStatus === 'pending_claim') return '用户领取后进入未启用状态'
+  if (form.initialStatus === 'pending_claim') return '用户拆封领取后进入未启用状态（可交易或手动启用）'
   return '发放后立即进入 API 抵扣池'
 })
 
