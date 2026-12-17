@@ -296,11 +296,56 @@ function quickBuyAsk(offer: { id: number; price: number }) {
 }
 
 function openBidPanel() {
-  activeTab.value = 'chart'
-  tradeSide.value = 'buy'
-  orderType.value = 'limit'
-  limitPriceDollar.value = ((bestBid.value || floor.value) / 100).toFixed(2)
+  activeTab.value = 'bids'
+  bidPriceDollar.value = ((bestBid.value || Math.max(1, floor.value - 1)) / 100).toFixed(2)
   flashTicket()
+}
+
+// Inline real Buy Order (求购) form inside the 采购 tab
+const bidPriceDollar = ref(((bestBid.value || floor.value || 10) / 100).toFixed(2))
+const bidQty = ref(1)
+const bidPriceCents = computed(() => {
+  const val = Number(bidPriceDollar.value)
+  return Number.isFinite(val) && val > 0 ? cents(val) : 0
+})
+const bidTotalCents = computed(() => bidPriceCents.value * Math.max(1, Math.trunc(Number(bidQty.value) || 1)))
+const bidPresets = computed(() => [
+  { label: '地板 −$0.01', price: Math.max(1, floor.value - 1) },
+  { label: '24h 均价', price: Math.max(1, quoteStats.value.avg || floor.value) },
+  { label: '抢买一 +$0.01', price: Math.max(1, (bestBid.value || floor.value || 10) + 1) },
+  { label: '卖一速买', price: Math.max(1, floor.value) },
+])
+
+watch(code, () => {
+  bidQty.value = 1
+  bidPriceDollar.value = ((bestBid.value || Math.max(1, floor.value - 1)) / 100).toFixed(2)
+})
+
+function stepBidQty(delta: number) {
+  bidQty.value = Math.max(1, Math.trunc(Number(bidQty.value) || 1) + delta)
+}
+
+async function submitBuyOrderFromTab() {
+  const price = bidPriceCents.value
+  const q = Math.max(1, Math.trunc(Number(bidQty.value) || 1))
+  if (!price) {
+    const notify = preview ? preview.notify : app.showError
+    notify('请输入有效的求购单价')
+    return
+  }
+  if (!preview) {
+    if (await market.submitLimit('buy', price, q)) {
+      bidQty.value = 1
+    }
+    return
+  }
+  const res = preview.placeLimitOrder(sku.value, 'buy', price, q)
+  if (res.error === 'noFunds') preview.notify('付费余额不足，无法发起求购')
+  else if (res.error) preview.notify('请输入有效的价格与数量')
+  else {
+    preview.notify(`已发布求购：${money(price)} × ${q}`)
+    bidQty.value = 1
+  }
 }
 
 function fillFromOrderbook(side: 'buy' | 'sell', price: number) {
@@ -662,8 +707,104 @@ function sellerInitial(name: string): string {
           </div>
         </div>
 
-        <!-- TAB 2: 采购 (Buy Orders Table) -->
+        <!-- TAB 2: 采购 (Real Buy Orders Panel + Inline Submit Form) -->
         <div v-else-if="activeTab === 'bids'" class="buff-tab-body">
+          <form
+            class="bid-composer"
+            :class="{ flashed: ticketFlash }"
+            @submit.prevent="submitBuyOrderFromTab"
+          >
+            <div class="bid-composer-head">
+              <div>
+                <h3>发起求购单</h3>
+                <p>下单后将冻结对应付费余额；有卖家按此价供货时自动成交，可随时撤单解冻。</p>
+              </div>
+              <span class="bid-balance">可用余额 {{ money(balance) }}</span>
+            </div>
+
+            <div class="bid-composer-grid">
+              <div class="bid-field">
+                <label for="bid-price-input">求购单价 ($)</label>
+                <input
+                  id="bid-price-input"
+                  v-model="bidPriceDollar"
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  class="bid-input"
+                  placeholder="0.00"
+                  required
+                />
+              </div>
+
+              <div class="bid-field">
+                <label for="bid-qty-input">求购数量 (张)</label>
+                <div class="stepper">
+                  <button
+                    type="button"
+                    aria-label="减少数量"
+                    :disabled="bidQty <= 1"
+                    @click="stepBidQty(-1)"
+                  >
+                    −
+                  </button>
+                  <input id="bid-qty-input" v-model.number="bidQty" type="number" min="1" required />
+                  <button type="button" aria-label="增加数量" @click="stepBidQty(1)">
+                    <Icon name="plus" size="sm" />
+                  </button>
+                </div>
+              </div>
+
+              <div class="bid-field summary">
+                <span class="bid-label">预计冻结</span>
+                <strong class="bid-total" :class="{ warn: bidTotalCents > balance }">
+                  {{ money(bidTotalCents) }}
+                </strong>
+              </div>
+
+              <div class="bid-field action">
+                <button
+                  type="submit"
+                  class="bid-submit-btn"
+                  :disabled="busy || !bidPriceCents || bidTotalCents > balance"
+                >
+                  {{ bidTotalCents > balance ? '余额不足' : '发布求购单' }}
+                </button>
+              </div>
+            </div>
+
+            <div class="bid-presets" role="group" aria-label="快捷求购定价">
+              <span class="preset-label">快捷定价</span>
+              <button
+                v-for="preset in bidPresets"
+                :key="preset.label"
+                type="button"
+                class="bid-preset-chip"
+                :class="{ active: bidPriceCents === preset.price }"
+                @click="bidPriceDollar = (preset.price / 100).toFixed(2)"
+              >
+                {{ preset.label }} <b>{{ money(preset.price) }}</b>
+              </button>
+            </div>
+          </form>
+
+          <div v-if="skuOrders.length" class="my-bids-bar">
+            <span class="my-bids-title">我的当前求购 ({{ skuOrders.length }})</span>
+            <div class="my-bids-list">
+              <div v-for="ord in skuOrders" :key="ord.id" class="my-bid-chip">
+                <span>{{ money(ord.price) }} × {{ ord.qty }} 张</span>
+                <button
+                  type="button"
+                  class="my-bid-cancel"
+                  :disabled="busy"
+                  @click="market.cancelOrder(ord.id)"
+                >
+                  撤单
+                </button>
+              </div>
+            </div>
+          </div>
+
           <div class="buff-table-wrap">
             <table class="buff-table">
               <thead>
@@ -690,19 +831,29 @@ function sellerInitial(name: string): string {
                   </td>
                   <td class="col-action">
                     <button
+                      v-if="b.own"
+                      type="button"
+                      class="buff-buy-btn cancel-bid"
+                      :disabled="busy"
+                      @click="market.cancelOrder(b.id)"
+                    >
+                      撤单
+                    </button>
+                    <button
+                      v-else
                       type="button"
                       class="buff-buy-btn sell-to-bid"
-                      :disabled="busy || !!b.own"
+                      :disabled="busy"
                       @click="activeTab = 'chart'; fillFromOrderbook('sell', b.price)"
                     >
-                      {{ b.own ? '我的求购' : '供货卖出' }}
+                      供货卖出
                     </button>
                   </td>
                 </tr>
               </tbody>
             </table>
             <div v-if="!bidList.length" class="buff-empty">
-              当前暂无求购订单，可在「价格走势」中提交限价买单
+              当前暂无求购订单，你可以直接在上方填写单价与数量发起第一笔求购
             </div>
           </div>
         </div>
@@ -1669,6 +1820,223 @@ function sellerInitial(name: string): string {
 
 .buff-buy-btn.sell-to-bid {
   background: #10b981;
+}
+
+.buff-buy-btn.cancel-bid {
+  background: #334155;
+  color: #f8fafc;
+}
+
+.buff-buy-btn.cancel-bid:hover:not(:disabled) {
+  background: #be3b4f;
+}
+
+/* Inline Buy Order (求购) Composer inside 采购 tab */
+.bid-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.bid-composer.flashed {
+  border-color: #be3b4f;
+  box-shadow: 0 0 0 2px rgba(190, 59, 79, 0.28);
+}
+
+.bid-composer-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 14px;
+}
+
+.bid-composer-head h3 {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.bid-composer-head p {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.bid-balance {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 7px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.bid-composer-grid {
+  display: grid;
+  grid-template-columns: minmax(130px, 1fr) minmax(140px, 1fr) minmax(110px, auto) minmax(128px, auto);
+  gap: 12px;
+  align-items: end;
+}
+
+.bid-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bid-field label,
+.bid-label {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.bid-input {
+  height: 36px;
+  width: 100%;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.bid-field.summary {
+  padding-bottom: 4px;
+}
+
+.bid-total {
+  font-size: 18px;
+  font-weight: 800;
+  color: #fbbf24;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.bid-total.warn {
+  color: #ef4444;
+}
+
+.bid-submit-btn {
+  height: 36px;
+  padding: 0 20px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #ffffff;
+  background: #be3b4f;
+  white-space: nowrap;
+  transition: filter 0.15s ease;
+}
+
+.bid-submit-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.bid-submit-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.bid-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.preset-label {
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-right: 2px;
+}
+
+.bid-preset-chip {
+  font-size: 11.5px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+
+.bid-preset-chip b {
+  color: var(--text);
+  margin-left: 3px;
+}
+
+.bid-preset-chip.active {
+  color: #fda4af;
+  border-color: #be3b4f;
+  background: rgba(190, 59, 79, 0.14);
+}
+
+.my-bids-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  border-radius: 10px;
+  background: rgba(16, 185, 129, 0.08);
+  border: 1px solid rgba(16, 185, 129, 0.25);
+}
+
+.my-bids-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: #34d399;
+  white-space: nowrap;
+}
+
+.my-bids-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.my-bid-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.my-bid-cancel {
+  font-size: 11px;
+  font-weight: 600;
+  color: #fda4af;
+  padding: 0 4px;
+}
+
+.my-bid-cancel:hover:not(:disabled) {
+  color: #f43f5e;
+}
+
+@media (max-width: 780px) {
+  .bid-composer-grid {
+    grid-template-columns: 1fr 1fr;
+  }
 }
 
 .buff-buy-btn.own,
