@@ -42,6 +42,184 @@
       </div>
 
       <template v-else-if="stats">
+        <!-- Row 0: Per-Model 5h / 7d Quota Share & Token Breakdown -->
+        <div
+          v-if="quotaModels && (hasQuotaWindowData(quotaModels.window_5h) || hasQuotaWindowData(quotaModels.window_7d))"
+          class="card border-indigo-200/80 bg-gradient-to-br from-indigo-50/40 via-white to-white p-4 dark:border-indigo-800/40 dark:from-indigo-950/20 dark:via-dark-800 dark:to-dark-800"
+        >
+          <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <div class="rounded-lg bg-indigo-100 p-1.5 dark:bg-indigo-900/40">
+                <Icon name="chartBar" size="sm" class="text-indigo-600 dark:text-indigo-400" />
+              </div>
+              <div>
+                <h3 class="text-sm font-semibold text-gray-900 dark:text-white">
+                  5小时 / 7天 分模型额度占用与 Token 分布
+                </h3>
+                <p class="text-[11px] text-gray-500 dark:text-gray-400">
+                  按窗口内各模型 1x 标准成本占比估算额度消耗；开启后同时累计实时上游增量实测值
+                </p>
+              </div>
+            </div>
+            <div class="inline-flex rounded-lg bg-gray-100 p-0.5 text-xs dark:bg-dark-700">
+              <button
+                type="button"
+                class="rounded-md px-2.5 py-1 font-medium transition-colors"
+                :class="activeQuotaTab === '7d'
+                  ? 'bg-white text-indigo-600 shadow-sm dark:bg-dark-600 dark:text-indigo-300'
+                  : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'"
+                @click="activeQuotaTab = '7d'"
+              >
+                7 天周额度
+                <span v-if="quotaModels.window_7d.used_percent != null" class="ml-1 font-semibold">
+                  {{ formatPct(quotaModels.window_7d.used_percent) }}
+                </span>
+              </button>
+              <button
+                type="button"
+                class="rounded-md px-2.5 py-1 font-medium transition-colors"
+                :class="activeQuotaTab === '5h'
+                  ? 'bg-white text-indigo-600 shadow-sm dark:bg-dark-600 dark:text-indigo-300'
+                  : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'"
+                @click="activeQuotaTab = '5h'"
+              >
+                5 小时额度
+                <span v-if="quotaModels.window_5h.used_percent != null" class="ml-1 font-semibold">
+                  {{ formatPct(quotaModels.window_5h.used_percent) }}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Dual Stacked Progress Bars (5h & 7d) -->
+          <div class="mb-4 grid grid-cols-1 gap-3 lg:grid-cols-2">
+            <div
+              v-for="win in [quotaModels.window_5h, quotaModels.window_7d]"
+              :key="win.window_key"
+              class="cursor-pointer rounded-xl border p-3 transition-colors"
+              :class="activeQuotaTab === win.window_key
+                ? 'border-indigo-300 bg-white shadow-sm dark:border-indigo-500/60 dark:bg-dark-700/80'
+                : 'border-gray-200/80 bg-gray-50/70 hover:border-gray-300 dark:border-dark-700 dark:bg-dark-800/60'"
+              @click="activeQuotaTab = win.window_key === '5h' ? '5h' : '7d'"
+            >
+              <div class="mb-1.5 flex items-center justify-between text-xs">
+                <div class="flex items-center gap-1.5 font-semibold text-gray-800 dark:text-gray-100">
+                  <span>{{ win.window_key === '5h' ? '5 小时窗口' : '7 天周额度' }}</span>
+                  <span class="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-normal text-gray-500 dark:bg-dark-600 dark:text-gray-300">
+                    {{ formatTokens(win.total_tokens) }} tok
+                  </span>
+                </div>
+                <div class="flex items-center gap-2">
+                  <span v-if="win.reset_at" class="text-[11px] text-gray-500 dark:text-gray-400">
+                    重置 {{ formatResetTime(win.reset_at) }}
+                  </span>
+                  <span
+                    class="font-bold"
+                    :class="(win.used_percent ?? 0) >= 90
+                      ? 'text-rose-600 dark:text-rose-400'
+                      : (win.used_percent ?? 0) >= 70
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : 'text-indigo-600 dark:text-indigo-400'"
+                  >
+                    {{ win.used_percent != null ? formatPct(win.used_percent) : '无上限快照' }}
+                  </span>
+                </div>
+              </div>
+              <div class="flex h-2.5 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-dark-600">
+                <div
+                  v-for="(item, idx) in win.models"
+                  :key="item.model"
+                  class="h-full transition-all duration-300"
+                  :style="{
+                    width: `${getBarSegmentWidth(win, item)}%`,
+                    backgroundColor: getModelColor(idx)
+                  }"
+                  :title="`${item.model}: 估算 ${formatPct(item.est_quota_pct)}（费用占比 ${formatPct(item.cost_share_pct)}）· ${formatTokens(item.total_tokens)} tokens`"
+                />
+              </div>
+            </div>
+          </div>
+
+          <!-- Active Window Per-Model Table -->
+          <div v-if="activeQuotaWindow && activeQuotaWindow.models.length > 0" class="overflow-x-auto">
+            <table class="min-w-full text-left text-xs">
+              <thead>
+                <tr class="border-b border-gray-200 text-[11px] uppercase tracking-wider text-gray-500 dark:border-dark-700 dark:text-gray-400">
+                  <th class="py-2 pr-3 font-medium">模型</th>
+                  <th class="px-3 py-2 text-right font-medium">估算额度占比</th>
+                  <th class="px-3 py-2 text-right font-medium">费用占比</th>
+                  <th class="px-3 py-2 text-right font-medium">Token 量（入 / 出 / 缓读）</th>
+                  <th class="px-3 py-2 text-right font-medium">请求数</th>
+                  <th class="py-2 pl-3 text-right font-medium">1x 成本</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-100 dark:divide-dark-700/70">
+                <tr
+                  v-for="(item, idx) in activeQuotaWindow.models"
+                  :key="item.model"
+                  class="hover:bg-gray-50/80 dark:hover:bg-dark-700/40"
+                >
+                  <td class="py-2 pr-3">
+                    <div class="flex items-center gap-2">
+                      <span
+                        class="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
+                        :style="{ backgroundColor: getModelColor(idx) }"
+                      />
+                      <span class="font-mono font-medium text-gray-900 dark:text-gray-100">{{ item.model }}</span>
+                    </div>
+                  </td>
+                  <td class="px-3 py-2 text-right">
+                    <div class="font-semibold text-gray-900 dark:text-white">
+                      {{ activeQuotaWindow.used_percent != null ? formatPct(item.est_quota_pct) : '-' }}
+                    </div>
+                    <div
+                      v-if="item.measured_delta_pct != null && item.measured_delta_pct > 0"
+                      class="text-[10px] font-medium text-emerald-600 dark:text-emerald-400"
+                    >
+                      实测 +{{ formatPct(item.measured_delta_pct) }}
+                    </div>
+                  </td>
+                  <td class="px-3 py-2 text-right font-medium text-gray-700 dark:text-gray-300">
+                    {{ formatPct(item.cost_share_pct) }}
+                  </td>
+                  <td class="px-3 py-2 text-right">
+                    <div class="font-semibold text-gray-900 dark:text-white">
+                      {{ formatTokens(item.total_tokens) }}
+                    </div>
+                    <div class="text-[10px] text-gray-500 dark:text-gray-400">
+                      入 {{ formatTokens(item.input_tokens) }} · 出 {{ formatTokens(item.output_tokens) }} · 缓读 {{ formatTokens(item.cache_read_tokens) }}
+                    </div>
+                  </td>
+                  <td class="px-3 py-2 text-right text-gray-700 dark:text-gray-300">
+                    {{ formatNumber(item.requests) }}
+                  </td>
+                  <td class="py-2 pl-3 text-right font-medium text-gray-900 dark:text-gray-100">
+                    ${{ formatCost(item.cost_1x) }}
+                  </td>
+                </tr>
+              </tbody>
+              <tfoot>
+                <tr class="border-t border-gray-200 bg-gray-50/70 font-semibold text-gray-900 dark:border-dark-600 dark:bg-dark-700/40 dark:text-white">
+                  <td class="py-2 pr-3">窗口合计</td>
+                  <td class="px-3 py-2 text-right">
+                    {{ activeQuotaWindow.used_percent != null ? formatPct(activeQuotaWindow.used_percent) : '-' }}
+                  </td>
+                  <td class="px-3 py-2 text-right">100.0%</td>
+                  <td class="px-3 py-2 text-right">{{ formatTokens(activeQuotaWindow.total_tokens) }}</td>
+                  <td class="px-3 py-2 text-right">{{ formatNumber(activeQuotaWindow.total_requests) }}</td>
+                  <td class="py-2 pl-3 text-right">${{ formatCost(activeQuotaWindow.total_cost_1x) }}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+          <div
+            v-else
+            class="rounded-lg border border-dashed border-gray-200 py-4 text-center text-xs text-gray-500 dark:border-dark-700 dark:text-gray-400"
+          >
+            当前窗口内暂无模型调用日志
+          </div>
+        </div>
+
         <!-- Row 1: Main Stats Cards -->
         <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
           <!-- 30-Day Total Cost -->
@@ -468,6 +646,11 @@ import ModelDistributionChart from '@/components/charts/ModelDistributionChart.v
 import EndpointDistributionChart from '@/components/charts/EndpointDistributionChart.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { adminAPI } from '@/api/admin'
+import type {
+  AccountQuotaModelItem,
+  AccountQuotaModelsResponse,
+  AccountQuotaWindowBreakdown
+} from '@/api/admin/accounts'
 import type { Account, AccountUsageStatsResponse } from '@/types'
 
 ChartJS.register(
@@ -494,6 +677,53 @@ const emit = defineEmits<{
 
 const loading = ref(false)
 const stats = ref<AccountUsageStatsResponse | null>(null)
+const quotaModels = ref<AccountQuotaModelsResponse | null>(null)
+const activeQuotaTab = ref<'5h' | '7d'>('7d')
+
+const QUOTA_MODEL_COLORS = [
+  '#6366f1',
+  '#10b981',
+  '#f59e0b',
+  '#ec4899',
+  '#06b6d4',
+  '#8b5cf6',
+  '#f97316',
+  '#14b8a6'
+]
+
+const getModelColor = (idx: number): string =>
+  QUOTA_MODEL_COLORS[idx % QUOTA_MODEL_COLORS.length] || '#6366f1'
+
+const activeQuotaWindow = computed<AccountQuotaWindowBreakdown | null>(() => {
+  if (!quotaModels.value) return null
+  return activeQuotaTab.value === '5h'
+    ? quotaModels.value.window_5h
+    : quotaModels.value.window_7d
+})
+
+const hasQuotaWindowData = (win: AccountQuotaWindowBreakdown | undefined | null): boolean => {
+  if (!win) return false
+  return win.used_percent != null || (win.models && win.models.length > 0)
+}
+
+const getBarSegmentWidth = (
+  win: AccountQuotaWindowBreakdown,
+  item: AccountQuotaModelItem
+): number => {
+  if (win.used_percent != null) {
+    return Math.max(0, Math.min(100, item.est_quota_pct))
+  }
+  return Math.max(0, Math.min(100, item.cost_share_pct))
+}
+
+const formatPct = (val: number): string => `${Number(val || 0).toFixed(1)}%`
+
+const formatResetTime = (iso: string): string => {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  const pad2 = (n: number) => String(n).padStart(2, '0')
+  return `${pad2(date.getMonth() + 1)}/${pad2(date.getDate())} ${pad2(date.getHours())}:${pad2(date.getMinutes())}`
+}
 
 // Dark mode detection
 const isDarkMode = computed(() => {
@@ -647,9 +877,11 @@ watch(
   () => props.show,
   async (newVal) => {
     if (newVal && props.account) {
+      activeQuotaTab.value = '7d'
       await loadStats()
     } else {
       stats.value = null
+      quotaModels.value = null
     }
   }
 )
@@ -659,10 +891,18 @@ const loadStats = async () => {
 
   loading.value = true
   try {
-    stats.value = await adminAPI.accounts.getStats(props.account.id, 30)
-  } catch (error) {
-    console.error('Failed to load account stats:', error)
-    stats.value = null
+    const [statsRes, quotaRes] = await Promise.allSettled([
+      adminAPI.accounts.getStats(props.account.id, 30),
+      adminAPI.accounts.getQuotaModels(props.account.id)
+    ])
+    stats.value = statsRes.status === 'fulfilled' ? statsRes.value : null
+    quotaModels.value = quotaRes.status === 'fulfilled' ? quotaRes.value : null
+    if (statsRes.status === 'rejected') {
+      console.error('Failed to load account stats:', statsRes.reason)
+    }
+    if (quotaRes.status === 'rejected') {
+      console.warn('Failed to load account quota models:', quotaRes.reason)
+    }
   } finally {
     loading.value = false
   }

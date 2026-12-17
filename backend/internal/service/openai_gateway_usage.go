@@ -1126,13 +1126,18 @@ func buildCodexUsageExtraUpdates(snapshot *OpenAICodexUsageSnapshot, fallbackNow
 // (/wham/usage bengalfox 道)更新,不能被全局头口径污染(外审第7轮 P1)。本函数仅持 accountID,
 // 无法在此自检影子,故守卫前置到各调用点。
 func (s *OpenAIGatewayService) updateCodexUsageSnapshot(ctx context.Context, accountID int64, snapshot *OpenAICodexUsageSnapshot) {
-	if snapshot == nil {
+	s.updateCodexUsageSnapshotWithModel(ctx, &Account{ID: accountID}, snapshot, "")
+}
+
+func (s *OpenAIGatewayService) updateCodexUsageSnapshotWithModel(ctx context.Context, account *Account, snapshot *OpenAICodexUsageSnapshot, model string) {
+	if snapshot == nil || account == nil || account.ID <= 0 {
 		return
 	}
 	if s == nil || s.accountRepo == nil {
 		return
 	}
 
+	accountID := account.ID
 	now := time.Now()
 	updates := buildCodexUsageExtraUpdates(snapshot, now)
 	if len(updates) == 0 {
@@ -1141,6 +1146,7 @@ func (s *OpenAIGatewayService) updateCodexUsageSnapshot(ctx context.Context, acc
 	if !s.getCodexSnapshotThrottle().Allow(accountID, now) {
 		return
 	}
+	applyCodexModelQuotaDeltas(account.Extra, updates, model)
 
 	go func() {
 		updateCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

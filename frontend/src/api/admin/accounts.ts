@@ -360,6 +360,53 @@ export async function getStats(id: number, days: number = 30): Promise<AccountUs
   return data
 }
 
+export interface AccountQuotaModelItem {
+  model: string
+  requests: number
+  input_tokens: number
+  output_tokens: number
+  cache_creation_tokens: number
+  cache_read_tokens: number
+  total_tokens: number
+  cost_1x: number
+  cost_share_pct: number
+  est_quota_pct: number
+  measured_delta_pct?: number
+}
+
+export interface AccountQuotaWindowBreakdown {
+  window_key: '5h' | '7d' | string
+  used_percent?: number
+  reset_at?: string
+  window_start: string
+  window_end: string
+  has_reset_anchor: boolean
+  total_requests: number
+  total_tokens: number
+  total_cost_1x: number
+  measured_total_pct: number
+  models: AccountQuotaModelItem[]
+}
+
+export interface AccountQuotaModelsResponse {
+  account_id: number
+  account_name: string
+  platform: string
+  type: string
+  updated_at?: string
+  window_5h: AccountQuotaWindowBreakdown
+  window_7d: AccountQuotaWindowBreakdown
+}
+
+/**
+ * Get per-model 5h/7d quota share and token breakdown for an account
+ * @param id - Account ID
+ */
+export async function getQuotaModels(id: number): Promise<AccountQuotaModelsResponse> {
+  const { data } = await apiClient.get<AccountQuotaModelsResponse>(`/admin/accounts/${id}/quota-models`)
+  return data
+}
+
 /**
  * Clear account error
  * @param id - Account ID
@@ -1190,6 +1237,7 @@ export const accountsAPI = {
   refreshCredentials,
   applyOAuthCredentials,
   getStats,
+  getQuotaModels,
   clearError,
   getUsage,
   getBatchUsage,

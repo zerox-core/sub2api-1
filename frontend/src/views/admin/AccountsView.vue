@@ -468,7 +468,13 @@
       @updated="handleUnsupportedModelsUpdated"
     />
     <ScheduledTestsPanel :show="showSchedulePanel" :account-id="scheduleAcc?.id ?? null" :model-options="scheduleModelOptions" @close="closeSchedulePanel" />
-    <AccountActionMenu :show="menu.show" :account="menu.acc" :anchor-rect="menu.anchorRect" @close="menu.show = false" @test="handleTest" @stats="handleViewStats" @schedule="handleSchedule" @duplicate="handleDuplicateAccount" @reauth="handleReAuth" @refresh-token="handleRefresh" @recover-state="handleRecoverState" @reset-quota="handleResetQuota" @set-privacy="handleSetPrivacy" @create-spark-shadow="handleCreateSparkShadow" @unsupported-models="handleUnsupportedModels" />
+    <AccountActionMenu :show="menu.show" :account="menu.acc" :anchor-rect="menu.anchorRect" @close="menu.show = false" @test="handleTest" @stats="handleViewStats" @schedule="handleSchedule" @duplicate="handleDuplicateAccount" @reauth="handleReAuth" @refresh-token="handleRefresh" @export-json="handleExportSingleOAuthJson" @recover-state="handleRecoverState" @reset-quota="handleResetQuota" @set-privacy="handleSetPrivacy" @create-spark-shadow="handleCreateSparkShadow" @unsupported-models="handleUnsupportedModels" />
+    <ExportOAuthJsonModal
+      :show="showExportOAuthJsonModal"
+      :account="exportOAuthJsonAcc"
+      :payload="exportOAuthJsonPayload"
+      @close="closeExportOAuthJsonModal"
+    />
     <SyncFromCrsModal :show="showSync" @close="showSync = false" @synced="reload" />
     <ImportDataModal :show="showImportData" @close="showImportData = false" @imported="handleDataImported" />
     <BulkEditAccountModal
@@ -520,6 +526,7 @@ import AccountTableActions from '@/components/admin/account/AccountTableActions.
 import AccountTableFilters from '@/components/admin/account/AccountTableFilters.vue'
 import AccountBulkActionsBar from '@/components/admin/account/AccountBulkActionsBar.vue'
 import AccountActionMenu from '@/components/admin/account/AccountActionMenu.vue'
+import ExportOAuthJsonModal from '@/components/admin/account/ExportOAuthJsonModal.vue'
 import ImportDataModal from '@/components/admin/account/ImportDataModal.vue'
 import ReAuthAccountModal from '@/components/admin/account/ReAuthAccountModal.vue'
 import AccountTestModal from '@/components/admin/account/AccountTestModal.vue'
@@ -608,6 +615,9 @@ const showSync = ref(false)
 const showImportData = ref(false)
 const showExportDataDialog = ref(false)
 const includeProxyOnExport = ref(true)
+const showExportOAuthJsonModal = ref(false)
+const exportOAuthJsonAcc = ref<Account | null>(null)
+const exportOAuthJsonPayload = ref<import('@/types').AdminDataPayload | null>(null)
 const showBulkEdit = ref(false)
 const bulkEditTarget = ref<AccountBulkEditTarget | null>(null)
 const showTempUnsched = ref(false)
@@ -1376,6 +1386,7 @@ const isAnyModalOpen = computed(() => {
     showSync.value ||
     showImportData.value ||
     showExportDataDialog.value ||
+    showExportOAuthJsonModal.value ||
     showBulkEdit.value ||
     showTempUnsched.value ||
     showDeleteDialog.value ||
@@ -2322,6 +2333,37 @@ const handleExportData = async () => {
   }
 }
 const accountExportStepUp = useStepUp()
+const closeExportOAuthJsonModal = () => {
+  showExportOAuthJsonModal.value = false
+  exportOAuthJsonAcc.value = null
+  exportOAuthJsonPayload.value = null
+}
+const handleExportSingleOAuthJson = async (account: Account) => {
+  if (exportingData.value) return
+  exportingData.value = true
+  try {
+    const dataPayload = await accountExportStepUp.run(() =>
+      adminAPI.accounts.exportData({ ids: [account.id], includeProxies: true })
+    )
+    exportOAuthJsonAcc.value = account
+    exportOAuthJsonPayload.value = dataPayload
+    showExportOAuthJsonModal.value = true
+  } catch (error: any) {
+    if (isStepUpCancelled(error)) {
+      // 用户主动取消 step-up 验证，静默返回
+    } else if (isStepUpBlocked(error)) {
+      appStore.showError(
+        stepUpBlockReason(error) === 'STEP_UP_ADMIN_API_KEY_FORBIDDEN'
+          ? t('stepUp.adminApiKeyForbidden')
+          : t('stepUp.notEnabled')
+      )
+    } else {
+      appStore.showError(error?.message || t('admin.accounts.dataExportFailed'))
+    }
+  } finally {
+    exportingData.value = false
+  }
+}
 const closeTestModal = () => { showTest.value = false; testingAcc.value = null }
 const closeStatsModal = () => { showStats.value = false; statsAcc.value = null }
 const closeReAuthModal = () => { showReAuth.value = false; reAuthAcc.value = null }
