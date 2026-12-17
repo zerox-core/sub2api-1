@@ -8,6 +8,8 @@ import { marketKey, usePortalMarket, buildMarketHoloCard } from '@/composables/u
 import PortalShell from '@/components/portal/PortalShell.vue'
 import CandleChart from '@/components/portal/CandleChart.vue'
 import ManageListings from '@/components/portal/ManageListings.vue'
+import MarketBroadcastBar from '@/components/portal/MarketBroadcastBar.vue'
+import CardProvenanceModal from '@/components/portal/CardProvenanceModal.vue'
 import RewardCardHolographic from '@/components/rewards/RewardCardHolographic.vue'
 import {
   MATERIAL_PACKS,
@@ -25,6 +27,13 @@ const { preview, series, sku, code, asks, bids: bidList, listed, sealed, balance
 const app = useAppStore()
 const router = useRouter()
 const currentSeries = computed(() => series.value[sku.value])
+const provenanceOpen = ref(false)
+const provenanceCode = ref('')
+
+function openProvenance(codeOrId: string) {
+  provenanceCode.value = codeOrId
+  provenanceOpen.value = true
+}
 
 type PanelTab = 'listings' | 'bids' | 'trades' | 'chart'
 const activeTab = ref<PanelTab>('listings')
@@ -403,6 +412,7 @@ function sellerInitial(name: string): string {
   <PortalShell>
     <p v-if="!currentSeries">{{ t(loading ? 'common.loading' : 'assets.empty') }}</p>
     <div v-else class="buff-page">
+      <MarketBroadcastBar @inspect="openProvenance" />
       <!-- Breadcrumb -->
       <nav class="buff-breadcrumb" aria-label="面包屑导航">
         <RouterLink class="crumb-link" :to="{ path: '/market', query: { sku: preview ? sku : code } }">
@@ -652,7 +662,14 @@ function sellerInitial(name: string): string {
                       <div class="item-meta">
                         <b class="item-title">{{ a.title || currentSeries.name }}</b>
                         <div class="item-id-row">
-                          <span class="item-code">{{ a.cardCode || `#${a.id}` }}</span>
+                          <button
+                            type="button"
+                            class="item-code item-code-btn"
+                            title="点击溯源此卡链路"
+                            @click.stop="openProvenance(a.cardCode || String(a.cardId))"
+                          >
+                            {{ a.cardCode || `#${a.id}` }}
+                          </button>
                           <span class="id-kind-pill" :class="a.idMeta.kind">{{ a.idMeta.kindLabel }}</span>
                           <span
                             v-for="badge in a.idMeta.badges"
@@ -1175,11 +1192,23 @@ function sellerInitial(name: string): string {
       </section>
 
       <ManageListings v-if="managing" @close="managing = false" />
+      <CardProvenanceModal :open="provenanceOpen" :code="provenanceCode" @close="provenanceOpen = false" />
     </div>
   </PortalShell>
 </template>
 
 <style scoped>
+.item-code-btn {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-decoration: underline dotted rgba(56, 189, 248, 0.5);
+  text-underline-offset: 2px;
+}
+.item-code-btn:hover {
+  color: #38bdf8;
+}
 .buff-page {
   display: flex;
   flex-direction: column;

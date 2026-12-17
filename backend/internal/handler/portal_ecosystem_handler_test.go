@@ -794,3 +794,73 @@ func (store *portalStore) SettleMaturedPoolShares(ctx context.Context, now time.
 	}
 	return count, nil
 }
+
+func (store *portalStore) ListMarketBroadcasts(ctx context.Context, limit int) ([]service.MarketBroadcast, error) {
+	return []service.MarketBroadcast{
+		{
+			ID:            1,
+			EventType:     "admin_grant",
+			CardID:        101,
+			CardCode:      "NOVA-888",
+			SKUCode:       "GPT-6-LUNA-100K",
+			Title:         "GPT-6 Luna 轻量卡 100K",
+			DisplayLabel:  "gpt-6-luna",
+			Theme:         "obsidian-gold",
+			TotalUnits:    1000000,
+			ActorName:     "A***n",
+			RecipientName: "U***1",
+			CreatedAt:     time.Now().UTC(),
+		},
+	}, nil
+}
+
+func (store *portalStore) GetCardProvenance(ctx context.Context, codeOrID string) (*service.CardProvenance, error) {
+	if codeOrID == "MISSING" {
+		return nil, service.ErrPortalNotFound
+	}
+	now := time.Now().UTC()
+	return &service.CardProvenance{
+		CardID:        101,
+		CardCode:      codeOrID,
+		SKUCode:       "GPT-6-LUNA-100K",
+		Title:         "GPT-6 Luna 轻量卡 100K",
+		DisplayLabel:  "gpt-6-luna",
+		Theme:         "obsidian-gold",
+		TotalUnits:    1000000,
+		Status:        "sealed",
+		Source:        "admin_grant",
+		IssuerName:    "A***n",
+		RecipientName: "U***1",
+		CreatedAt:     now,
+		Events: []service.CardProvenanceEvent{
+			{
+				EventType: "issued",
+				Actor:     "A***n",
+				Target:    "U***1",
+				Detail:    "管理员发放 GPT-6 Luna 轻量卡 100K",
+				CreatedAt: now,
+			},
+		},
+	}, nil
+}
+
+func (store *portalStore) DrawGachaCard(ctx context.Context, userID int64, costCents int64, entry service.GachaPoolEntry, theme, cardCode string) (*service.GachaDrawResult, error) {
+	if store.paid[userID] < costCents {
+		return nil, service.ErrPortalInsufficientFund
+	}
+	store.paid[userID] -= costCents
+	return &service.GachaDrawResult{
+		CardID:       int64(len(store.cards) + 900),
+		CardCode:     cardCode,
+		SKUCode:      entry.SKUCode,
+		Title:        entry.Title,
+		DisplayLabel: entry.DisplayLabel,
+		Theme:        theme,
+		TotalUnits:   entry.TotalUnits,
+		Tier:         entry.Tier,
+		TierLabel:    entry.TierLabel,
+		CostCents:    costCents,
+		PaidAfter:    float64(store.paid[userID]) / 100.0,
+		CreatedAt:    time.Now().UTC(),
+	}, nil
+}

@@ -37,6 +37,10 @@ func RegisterPortalEcosystemRoutes(authenticated *gin.RouterGroup, pe *handler.P
 	{
 		market.GET("/skus/:sku/orderbook", pe.MarketOrderbook)
 		market.GET("/skus/:sku/candles", pe.MarketCandles)
+		market.GET("/broadcasts", pe.MarketBroadcasts)
+		market.GET("/cards/:code/provenance", pe.CardProvenance)
+		market.GET("/gacha/pool", pe.GachaPool)
+		market.POST("/gacha/draw", pe.GachaDraw)
 		market.GET("/listings/mine", pe.MyListings)
 		market.POST("/listings/batch", pe.BatchListCards)
 		market.PATCH("/listings/batch-reprice", pe.BatchRepriceListings)

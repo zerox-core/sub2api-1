@@ -144,6 +144,40 @@ func (h *PortalEcosystemHandler) MarketCandles(c *gin.Context) {
 	response.Success(c, series)
 }
 
+func (h *PortalEcosystemHandler) MarketBroadcasts(c *gin.Context) {
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "20"))
+	items, err := h.svc.ListMarketBroadcasts(c.Request.Context(), limit)
+	if writePortalErr(c, err) {
+		return
+	}
+	response.Success(c, gin.H{"broadcasts": items})
+}
+
+func (h *PortalEcosystemHandler) CardProvenance(c *gin.Context) {
+	code := c.Param("code")
+	prov, err := h.svc.GetCardProvenance(c.Request.Context(), code)
+	if writePortalErr(c, err) {
+		return
+	}
+	response.Success(c, prov)
+}
+
+func (h *PortalEcosystemHandler) GachaPool(c *gin.Context) {
+	response.Success(c, h.svc.GetGachaPool())
+}
+
+func (h *PortalEcosystemHandler) GachaDraw(c *gin.Context) {
+	subject, ok := requireAuth(c)
+	if !ok {
+		return
+	}
+	res, err := h.svc.DrawGachaCard(c.Request.Context(), subject.UserID)
+	if writePortalErr(c, err) {
+		return
+	}
+	response.Success(c, res)
+}
+
 func (h *PortalEcosystemHandler) MyListings(c *gin.Context) {
 	subject, ok := requireAuth(c)
 	if !ok {

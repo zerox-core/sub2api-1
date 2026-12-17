@@ -259,6 +259,79 @@ export interface PoolRevenueShare {
   created_at: string
 }
 
+export interface MarketBroadcast {
+  id: number
+  event_type: 'admin_grant' | 'gacha_draw' | string
+  card_id: number
+  card_code: string
+  sku_code: string
+  title: string
+  display_label: string
+  theme: string
+  total_units: number
+  actor_name: string
+  recipient_name: string
+  created_at: string
+}
+
+export interface CardProvenanceEvent {
+  event_type: 'issued' | 'listed' | 'traded' | 'activated' | string
+  actor: string
+  target?: string
+  price_cents?: number
+  detail: string
+  created_at: string
+}
+
+export interface CardProvenance {
+  card_id: number
+  card_code: string
+  sku_code: string
+  title: string
+  display_label: string
+  theme: string
+  total_units: number
+  status: string
+  source: string
+  issuer_name: string
+  recipient_name: string
+  expires_at?: string | null
+  created_at: string
+  events: CardProvenanceEvent[]
+}
+
+export interface GachaPoolEntry {
+  tier: 'common' | 'rare' | 'epic' | 'legendary' | string
+  tier_label: string
+  weight: number
+  probability_pct: number
+  sku_code: string
+  title: string
+  display_label: string
+  total_units: number
+}
+
+export interface GachaPoolInfo {
+  cost_cents: number
+  entries: GachaPoolEntry[]
+  themes: string[]
+}
+
+export interface GachaDrawResult {
+  card_id: number
+  card_code: string
+  sku_code: string
+  title: string
+  display_label: string
+  theme: string
+  total_units: number
+  tier: string
+  tier_label: string
+  cost_cents: number
+  paid_after: number
+  created_at: string
+}
+
 export interface ListingInput {
   card_id: number
   sku_code: string
@@ -339,6 +412,31 @@ export async function marketCandles(sku: string, period: CandlePeriod = '1h', li
     `/portal/market/skus/${encodeURIComponent(sku)}/candles`,
     { params: { period, limit } }
   )
+  return data
+}
+
+export async function marketBroadcasts(limit = 20) {
+  const { data } = await apiClient.get<{ broadcasts: MarketBroadcast[] }>(
+    '/portal/market/broadcasts',
+    { params: { limit } }
+  )
+  return data
+}
+
+export async function cardProvenance(codeOrId: string) {
+  const { data } = await apiClient.get<CardProvenance>(
+    `/portal/market/cards/${encodeURIComponent(codeOrId.trim())}/provenance`
+  )
+  return data
+}
+
+export async function gachaPool() {
+  const { data } = await apiClient.get<GachaPoolInfo>('/portal/market/gacha/pool')
+  return data
+}
+
+export async function gachaDraw() {
+  const { data } = await apiClient.post<GachaDrawResult>('/portal/market/gacha/draw')
   return data
 }
 
@@ -569,6 +667,10 @@ export const portalEcosystemAPI = {
   redeemWeeklyReset,
   marketOrderbook,
   marketCandles,
+  marketBroadcasts,
+  cardProvenance,
+  gachaPool,
+  gachaDraw,
   myListings,
   batchListCards,
   batchRepriceListings,

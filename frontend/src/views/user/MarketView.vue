@@ -7,6 +7,9 @@ import * as api from '@/api/portalEcosystem'
 import PortalShell from '@/components/portal/PortalShell.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import ManageListings from '@/components/portal/ManageListings.vue'
+import MarketBroadcastBar from '@/components/portal/MarketBroadcastBar.vue'
+import CardProvenanceModal from '@/components/portal/CardProvenanceModal.vue'
+import GachaDrawerModal from '@/components/portal/GachaDrawerModal.vue'
 import RewardCardHolographic from '@/components/rewards/RewardCardHolographic.vue'
 import { MATERIAL_PACKS } from '@/components/rewards/cardPatterns'
 import Icon from '@/components/icons/Icon.vue'
@@ -21,8 +24,27 @@ const router = useRouter()
 const inConsole = computed(() => Boolean(route.meta.consoleShell))
 const shellComponent = computed(() => (inConsole.value ? AppLayout : PortalShell))
 const managing = ref(false)
+const gachaOpen = ref(false)
+const provenanceOpen = ref(false)
+const provenanceCode = ref('')
+const broadcastBarRef = ref<InstanceType<typeof MarketBroadcastBar> | null>(null)
 const search = ref('')
 const boardTab = ref<'hot' | 'gainers' | 'floor'>('hot')
+
+function openProvenance(code: string) {
+  provenanceCode.value = code
+  provenanceOpen.value = true
+}
+
+function onGachaDrawn() {
+  void broadcastBarRef.value?.reload()
+  void loadAllSnapshots()
+}
+
+function onGachaGoSell(skuCode: string) {
+  gachaOpen.value = false
+  router.push(`/market/${encodeURIComponent(skuCode)}`)
+}
 
 interface SkuSnapshot {
   stock: number
@@ -168,15 +190,23 @@ function openSku(item: { idx: number; code: string }) {
   <component :is="shellComponent">
     <p v-if="!series.length">{{ t(loading ? 'common.loading' : 'assets.empty') }}</p>
     <div v-else :class="inConsole ? 'asset-ui mk-landing' : 'mk-landing'">
+      <!-- 发卡公示广播栏 + 单卡溯源检索 -->
+      <MarketBroadcastBar ref="broadcastBarRef" @inspect="openProvenance" />
+
       <!-- Page Heading -->
       <header class="mk-head">
         <div>
           <h1>{{ t('assets.market') }}</h1>
           <p>按模型卡种浏览市场大盘与实时榜单，点击进入单品盘面查看材质包涂装与卡片 ID。</p>
         </div>
-        <button class="primary" @click="managing = true">
-          <Icon name="plus" size="sm" />{{ t('portal.sell') }} · {{ listed.length }}
-        </button>
+        <div class="mk-head-actions">
+          <button class="mk-gacha-btn" @click="gachaOpen = true">
+            <Icon name="sparkles" size="sm" />抽卡开箱
+          </button>
+          <button class="primary" @click="managing = true">
+            <Icon name="plus" size="sm" />{{ t('portal.sell') }} · {{ listed.length }}
+          </button>
+        </div>
       </header>
 
       <!-- 大盘总览 + 榜单 -->
@@ -336,11 +366,45 @@ function openSku(item: { idx: number; code: string }) {
       </section>
 
       <ManageListings v-if="managing" @close="managing = false" />
+      <CardProvenanceModal :open="provenanceOpen" :code="provenanceCode" @close="provenanceOpen = false" />
+      <GachaDrawerModal
+        :open="gachaOpen"
+        @close="gachaOpen = false"
+        @drawn="onGachaDrawn"
+        @go-sell="onGachaGoSell"
+      />
     </div>
   </component>
 </template>
 
 <style scoped>
+.mk-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.mk-gacha-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid rgba(168, 85, 247, 0.45);
+  background: linear-gradient(90deg, rgba(139, 92, 246, 0.25), rgba(14, 165, 233, 0.25));
+  color: #f3e8ff;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.15s ease;
+}
+
+.mk-gacha-btn:hover {
+  border-color: rgba(192, 132, 252, 0.8);
+  transform: translateY(-1px);
+}
 .mk-landing {
   display: flex;
   flex-direction: column;

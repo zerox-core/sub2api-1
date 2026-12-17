@@ -71,6 +71,11 @@ type PortalEcosystemRepository interface {
 	RecordPoolShare(ctx context.Context, ownerID, callerID, nodeID int64, usageLogID *int64, paidCents, shareCents int64, settlesAt time.Time) (*PoolRevenueShare, error)
 	ReversePoolShare(ctx context.Context, ownerID, shareID int64) error
 	SettleMaturedPoolShares(ctx context.Context, now time.Time) (int64, error)
+
+	// Transparency Broadcasts, Single-Card Provenance & Gacha
+	ListMarketBroadcasts(ctx context.Context, limit int) ([]MarketBroadcast, error)
+	GetCardProvenance(ctx context.Context, codeOrID string) (*CardProvenance, error)
+	DrawGachaCard(ctx context.Context, userID int64, costCents int64, entry GachaPoolEntry, theme, cardCode string) (*GachaDrawResult, error)
 }
 
 type ListingInput struct {
@@ -567,6 +572,51 @@ func (s *PortalEcosystemService) RecordPoolShare(ctx context.Context, ownerID, c
 
 func (s *PortalEcosystemService) ReversePoolShare(ctx context.Context, ownerID, shareID int64) error {
 	return s.repo.ReversePoolShare(ctx, ownerID, shareID)
+}
+
+// ==================== Transparency Broadcasts, Provenance & Gacha ====================
+
+func (s *PortalEcosystemService) ListMarketBroadcasts(ctx context.Context, limit int) ([]MarketBroadcast, error) {
+	if limit <= 0 || limit > 50 {
+		limit = 20
+	}
+	return s.repo.ListMarketBroadcasts(ctx, limit)
+}
+
+func (s *PortalEcosystemService) GetCardProvenance(ctx context.Context, codeOrID string) (*CardProvenance, error) {
+	cleaned := strings.TrimSpace(codeOrID)
+	if cleaned == "" || len([]rune(cleaned)) > 32 {
+		return nil, ErrPortalInvalidInput
+	}
+	return s.repo.GetCardProvenance(ctx, cleaned)
+}
+
+func (s *PortalEcosystemService) GetGachaPool() GachaPoolInfo {
+	return DefaultGachaPool()
+}
+
+func (s *PortalEcosystemService) DrawGachaCard(ctx context.Context, userID int64) (*GachaDrawResult, error) {
+	if userID <= 0 {
+		return nil, ErrPortalInvalidInput
+	}
+	pool := DefaultGachaPool()
+	entry := pickGachaEntry(pool)
+	theme := pickGachaTheme()
+
+	// Retry up to 3 times if a randomly generated card_code hits a unique constraint.
+	var lastErr error
+	for i := 0; i < 3; i++ {
+		code := GenerateGachaCardCode()
+		res, err := s.repo.DrawGachaCard(ctx, userID, pool.CostCents, entry, theme, code)
+		if err == nil {
+			return res, nil
+		}
+		lastErr = err
+		if err != ErrPortalConflict {
+			return nil, err
+		}
+	}
+	return nil, lastErr
 }
 
 // ==================== Background Settlement & Expiry Worker ====================
