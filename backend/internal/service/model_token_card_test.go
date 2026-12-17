@@ -22,11 +22,11 @@ func TestModelTokenCardComputeTokenUnits(t *testing.T) {
 	}{
 		{0, 0, 0, 0, 0},
 		{1, 0, 0, 0, 10},
-		{0, 1, 0, 0, 10},
+		{0, 1, 0, 0, 20},
 		{0, 0, 1, 0, 10},
-		{0, 0, 0, 1, 2},
-		{2, 3, 5, 7, 114},
-		{-1, 2, 0, -5, 20},
+		{0, 0, 0, 1, 3},
+		{2, 3, 5, 7, 151},
+		{-1, 2, 0, -5, 40},
 		{math.MaxInt64, 0, 0, 0, math.MaxInt64},
 		{0, 0, 1, math.MaxInt64, math.MaxInt64},
 	} {
@@ -156,11 +156,14 @@ func TestModelTokenCardGrantReplay(t *testing.T) {
 
 func TestModelTokenCardClaim(t *testing.T) {
 	s, mock := modelTokenCardService(t)
-	const claim = `UPDATE user_model_token_cards SET status = 'active'.*WHERE id = \$1 AND user_id = \$2 AND status = 'pending_claim'.*expires_at > NOW\(\).*RETURNING`
-	mock.ExpectQuery(claim).WithArgs(7, 42).WillReturnRows(addModelTokenCard(modelTokenCardRows(), 7, 0))
+	const claim = `UPDATE user_model_token_cards SET status = 'sealed'.*WHERE id = \$1 AND user_id = \$2 AND status = 'pending_claim'.*expires_at > NOW\(\).*RETURNING`
+	now := time.Now()
+	sealedRow := modelTokenCardRows().AddRow(7, 42, "Reward", "", "RC-2612-000007", "obsidian-gold", "admin_grant", "op", `["gpt-*"]`, `[]`,
+		100, 0, 0, 0, "sealed", 1, now, nil, now, nil, nil, now, now)
+	mock.ExpectQuery(claim).WithArgs(7, 42).WillReturnRows(sealedRow)
 	card, err := s.ClaimCard(t.Context(), 7, 42)
 	require.NoError(t, err)
-	require.Equal(t, service.ModelTokenCardStatusActive, card.Status)
+	require.Equal(t, service.ModelTokenCardStatusSealed, card.Status)
 	require.NotNil(t, card.ClaimedAt)
 	for _, userID := range []int64{42, 43} {
 		mock.ExpectQuery(claim).WithArgs(7, userID).WillReturnRows(modelTokenCardRows())

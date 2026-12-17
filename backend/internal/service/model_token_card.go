@@ -12,7 +12,8 @@ import (
 
 const (
 	RewardUnitsPerToken          = 10
-	RewardUnitsPerCacheReadToken = 2
+	RewardUnitsPerOutputToken    = 20
+	RewardUnitsPerCacheReadToken = 3
 
 	ModelTokenCardStatusPendingClaim = "pending_claim"
 	ModelTokenCardStatusSealed       = "sealed"
@@ -37,20 +38,22 @@ var (
 // invalid estimate cannot cancel valid charges or wrap into a small hold.
 func ComputeTokenUnits(inputTokens, outputTokens, cacheCreateTokens, cacheReadTokens int64) int64 {
 	var units int64
-	if cacheReadTokens > 0 {
-		if cacheReadTokens > math.MaxInt64/RewardUnitsPerCacheReadToken {
-			return math.MaxInt64
-		}
-		units = cacheReadTokens * RewardUnitsPerCacheReadToken
-	}
-	for _, tokens := range [...]int64{inputTokens, outputTokens, cacheCreateTokens} {
-		if tokens <= 0 {
+	for _, bucket := range [...]struct {
+		tokens int64
+		weight int64
+	}{
+		{cacheReadTokens, RewardUnitsPerCacheReadToken},
+		{outputTokens, RewardUnitsPerOutputToken},
+		{inputTokens, RewardUnitsPerToken},
+		{cacheCreateTokens, RewardUnitsPerToken},
+	} {
+		if bucket.tokens <= 0 {
 			continue
 		}
-		if tokens > (math.MaxInt64-units)/RewardUnitsPerToken {
+		if bucket.tokens > (math.MaxInt64-units)/bucket.weight {
 			return math.MaxInt64
 		}
-		units += tokens * RewardUnitsPerToken
+		units += bucket.tokens * bucket.weight
 	}
 	return units
 }

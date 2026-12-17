@@ -93,9 +93,9 @@ func TestRewardAdmission(t *testing.T) {
 		limit    int
 		want     bool
 	}{
-		{"zero", 0, 200, "gpt-6", 10, true}, {"minimum", 0.01, 200, "gpt-6", 10, true},
-		{"short", 0, 199, "gpt-6", 10, false}, {"model", 0, 200, "gpt-7", 10, false},
-		{"negative", -1, 200, "gpt-6", 10, false}, {"unbounded", 0, 100000, "gpt-6", 0, false},
+		{"zero", 0, 300, "gpt-6", 10, true}, {"minimum", 0.01, 300, "gpt-6", 10, true},
+		{"short", 0, 299, "gpt-6", 10, false}, {"model", 0, 300, "gpt-7", 10, false},
+		{"negative", -1, 300, "gpt-6", 10, false}, {"unbounded", 0, 100000, "gpt-6", 0, false},
 		{"empty", 0, 0, "gpt-6", 10, false}, {"partial", 10, 50, "gpt-6", 10, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -118,7 +118,7 @@ func TestRewardAdmission(t *testing.T) {
 			}
 			require.NoError(t, err)
 			require.NotNil(t, hold)
-			require.Equal(t, tc.capacity >= 200, full)
+			require.Equal(t, tc.capacity >= 300, full)
 			before := cards.released.Load()
 			hold.HandlerDone()
 			hold.HandlerDone()
@@ -147,7 +147,7 @@ func TestRewardAdmission(t *testing.T) {
 
 func TestRewardConcurrentAdmissionAndTaskOwnership(t *testing.T) {
 	f := new(finiteReward)
-	f.units.Store(700)
+	f.units.Store(1050)
 	keys := service.NewAPIKeyService(&rewardKeys{repo: f}, nil, nil, nil, nil, nil, &config.Config{})
 	key := &service.APIKey{ID: 5, User: &service.User{ID: 42}}
 	var accepted atomic.Int64
@@ -192,7 +192,7 @@ func TestRewardReservationCap(t *testing.T) {
 		cards.units.Store(2 * limit)
 		ctx := auth.WithModelTokenCardAdmission(t.Context(), 42)
 		hold, full, err := service.ReserveModelTokenCard(ctx, key, "gpt-6", "openai",
-			service.InflightEstimateRequest{BodyBytes: tokens - 1, MaxTokens: 1})
+			service.InflightEstimateRequest{BodyBytes: tokens - 2, MaxTokens: 1})
 		require.NoError(t, err)
 		require.True(t, full)
 		require.NotNil(t, hold)
@@ -205,15 +205,15 @@ func TestRewardReservationCap(t *testing.T) {
 func TestRewardCostBucketsAndRounding(t *testing.T) {
 	c := service.UsageBillingCommand{GrossActualCost: 1.1, InputTokens: 2, OutputTokens: 3, CacheCreationTokens: 1, CacheReadTokens: 10,
 		RewardPrices: service.ModelTokenCardPrices{Input: 0.2, Output: 0.6, Creation: 0.15, Read: 0.05, ExcludedCost: 0.1}}
-	require.EqualValues(t, 80, c.RewardUnits())
-	for n, want := range map[int64]float64{0: 0, 10: 0.1, 20: 0.2, 30: 0.4, 50: 0.8, 60: 0.95, 61: 0.9525, 70: 0.975, 80: 1, 90: 1} {
+	require.EqualValues(t, 120, c.RewardUnits())
+	for n, want := range map[int64]float64{0: 0, 10: 0.1, 20: 0.2, 50: 0.5, 80: 0.8, 90: 0.95, 105: 0.975, 120: 1, 130: 1} {
 		require.Equal(t, want, c.RewardCost(n))
 	}
 	c.ImageCount = 1
 	require.Zero(t, c.RewardCost(70))
 	c = service.UsageBillingCommand{GrossActualCost: 0.00000001, CacheReadTokens: 2}
 	require.Zero(t, c.RewardCost(1))
-	require.Equal(t, 0.00000001, c.RewardCost(2))
+	require.Equal(t, 0.00000001, c.RewardCost(6))
 }
 
 func TestRewardStatsFilter(t *testing.T) {
