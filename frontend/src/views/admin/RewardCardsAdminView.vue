@@ -1,10 +1,46 @@
 <template>
   <AppLayout>
     <div class="mx-auto max-w-7xl space-y-6 text-gray-900 dark:text-white">
-      <h1 class="text-2xl font-semibold">{{ t('rewardCards.admin.title') }}</h1>
-      <form class="card grid overflow-hidden lg:grid-cols-[3fr_2fr]" @submit.prevent="grant">
+      <!-- Top Header -->
+      <header class="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 class="text-2xl font-semibold">{{ t('rewardCards.admin.title') }}</h1>
+          <p class="mt-1 text-sm text-gray-500 dark:text-dark-400">
+            总览全站奖励卡分发统计、SKU 与用户分布，点击任意卡片可查看真实 API 抵扣流水与流转轨迹。
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            class="btn btn-secondary"
+            :disabled="loading || summaryLoading"
+            @click="refreshAll"
+          >
+            <Icon name="refresh" size="sm" :class="{ 'motion-safe:animate-spin': loading || summaryLoading }" />
+            刷新统计
+          </button>
+          <button
+            type="button"
+            class="btn btn-primary"
+            @click="showGrantForm = !showGrantForm"
+          >
+            <Icon name="gift" size="sm" />
+            {{ showGrantForm ? '收起发卡表单' : '+ 发放奖励卡' }}
+          </button>
+        </div>
+      </header>
+
+      <!-- Collapsible Grant Form -->
+      <form
+        v-if="showGrantForm"
+        class="card grid overflow-hidden lg:grid-cols-[3fr_2fr]"
+        @submit.prevent="grant"
+      >
         <fieldset class="min-w-0 space-y-5 p-5 sm:p-6" :disabled="submitting">
-          <h2 class="text-lg font-semibold">{{ t('rewardCards.admin.grant') }}</h2>
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-lg font-semibold">{{ t('rewardCards.admin.grant') }}</h2>
+            <button type="button" class="btn btn-ghost btn-sm" @click="showGrantForm = false">收起</button>
+          </div>
           <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div class="min-w-0">
               <span class="input-label">{{ t('rewardCards.admin.user') }}</span>
@@ -155,6 +191,14 @@
               <span class="input-hint block">{{ t('rewardCards.admin.expiryHelp') }}</span>
             </label>
             <label class="min-w-0">
+              <span class="input-label">发放初始状态</span>
+              <select v-model="form.initialStatus" class="input">
+                <option value="sealed">未启用（默认推荐 · 可交易/可拆分/手动启用）</option>
+                <option value="pending_claim">待领取（用户领取后进入未启用状态）</option>
+                <option value="active">立即启用（直接进入 API 抵扣池）</option>
+              </select>
+            </label>
+            <label class="min-w-0">
               <span class="input-label">{{ t('rewardCards.admin.theme') }}</span>
               <select v-model="form.theme" class="input">
                 <option value="obsidian-gold">{{ t('rewardCards.admin.gold') }}</option>
@@ -171,12 +215,7 @@
                 <option value="both">{{ t('rewardCards.admin.both') }}</option>
               </select>
             </label>
-          </div>
-          <div class="flex flex-wrap gap-x-8 gap-y-3 text-sm">
-            <div class="flex items-center gap-3">
-              <Toggle v-model="form.claim" :aria-label="t('rewardCards.admin.requireClaim')" /> {{ t('rewardCards.admin.requireClaim') }}
-            </div>
-            <div class="flex items-center gap-3">
+            <div class="flex items-center gap-3 self-end pb-2 text-sm">
               <Toggle v-model="form.popup" :aria-label="t('rewardCards.admin.inApp')" /> {{ t('rewardCards.admin.inApp') }}
             </div>
           </div>
@@ -186,7 +225,7 @@
             <h2 class="text-sm font-medium text-gray-600 dark:text-dark-300">{{ t('rewardCards.admin.preview') }}</h2>
             <RewardCardHolographic :card="preview" />
             <p class="text-sm text-gray-600 dark:text-dark-300">
-              {{ form.claim ? t('rewardCards.admin.afterClaim') : t('rewardCards.admin.immediate') }} · {{ form.expiry ? t('rewardCards.expiry', { date: formatDateTime(form.expiry) }) : t('rewardCards.noExpiry') }}
+              {{ grantStatusHint }} · {{ form.expiry ? t('rewardCards.expiry', { date: formatDateTime(form.expiry) }) : t('rewardCards.noExpiry') }}
             </p>
             <p v-if="grantError" role="alert" class="text-sm text-red-600 dark:text-red-400">{{ grantError }}</p>
             <button type="submit" class="btn btn-primary w-full" :disabled="submitting">
@@ -196,56 +235,477 @@
         </div>
       </form>
 
+      <!-- KPI Summary Strip -->
+      <section class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <div class="card p-4">
+          <div class="text-xs text-gray-500 dark:text-dark-400">总发卡数</div>
+          <div class="mt-1.5 text-2xl font-semibold tabular-nums">
+            {{ (summary?.total_cards ?? 0).toLocaleString() }}
+          </div>
+          <div class="mt-1 text-xs text-gray-400 dark:text-dark-500">
+            {{ filterExcludeBots ? '已隐藏种子号' : '含全站卡片' }}
+          </div>
+        </div>
+        <div class="card p-4">
+          <div class="text-xs text-gray-500 dark:text-dark-400">未启用 / 挂单中</div>
+          <div class="mt-1.5 flex items-baseline gap-1.5 tabular-nums">
+            <span class="text-2xl font-semibold text-primary-600 dark:text-primary-400">{{ (summary?.sealed_cards ?? 0).toLocaleString() }}</span>
+            <span class="text-xs text-gray-400">/</span>
+            <span class="text-base font-medium text-indigo-600 dark:text-indigo-400">{{ (summary?.listed_cards ?? 0).toLocaleString() }}</span>
+          </div>
+          <div class="mt-1 text-xs text-gray-400 dark:text-dark-500">可交易流通库存</div>
+        </div>
+        <div class="card p-4">
+          <div class="text-xs text-gray-500 dark:text-dark-400">已启用 / 待领取</div>
+          <div class="mt-1.5 flex items-baseline gap-1.5 tabular-nums">
+            <span class="text-2xl font-semibold text-emerald-600 dark:text-emerald-400">{{ (summary?.active_cards ?? 0).toLocaleString() }}</span>
+            <span class="text-xs text-gray-400">/</span>
+            <span class="text-base font-medium text-amber-600 dark:text-amber-400">{{ (summary?.pending_claim_cards ?? 0).toLocaleString() }}</span>
+          </div>
+          <div class="mt-1 text-xs text-gray-400 dark:text-dark-500">抵扣池激活中</div>
+        </div>
+        <div class="card p-4">
+          <div class="text-xs text-gray-500 dark:text-dark-400">已耗尽 / 过期 / 撤销</div>
+          <div class="mt-1.5 text-lg font-semibold tabular-nums text-gray-700 dark:text-dark-200">
+            {{ (summary?.exhausted_cards ?? 0).toLocaleString() }} / {{ (summary?.expired_cards ?? 0).toLocaleString() }} / {{ (summary?.revoked_cards ?? 0).toLocaleString() }}
+          </div>
+          <div class="mt-1 text-xs text-gray-400 dark:text-dark-500">历史终态卡片</div>
+        </div>
+        <div class="card p-4">
+          <div class="text-xs text-gray-500 dark:text-dark-400">总发放 eToken</div>
+          <div class="mt-1.5 text-2xl font-semibold tabular-nums">
+            {{ formatCompactTokens((summary?.total_units ?? 0) / UNITS_PER_TOKEN) }}
+          </div>
+          <div class="mt-1 text-xs text-gray-400 dark:text-dark-500">
+            剩余 {{ formatCompactTokens((summary?.remaining_units ?? 0) / UNITS_PER_TOKEN) }}
+          </div>
+        </div>
+        <div class="card p-4">
+          <div class="text-xs text-gray-500 dark:text-dark-400">真实已消耗 eToken</div>
+          <div class="mt-1.5 text-2xl font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+            {{ formatCompactTokens((summary?.used_units ?? 0) / UNITS_PER_TOKEN) }}
+          </div>
+          <div class="mt-1 text-xs text-gray-400 dark:text-dark-500">
+            消耗率 {{ overallUsageRate }}% · {{ (summary?.total_ledger_entries ?? 0).toLocaleString() }} 笔流水
+          </div>
+        </div>
+      </section>
+
+      <!-- Global Filter Bar + Sub-tabs -->
       <section class="card overflow-hidden">
-        <header class="flex flex-wrap items-center justify-between gap-4 p-5">
-          <h2 class="text-lg font-semibold">{{ t('rewardCards.admin.records') }} <span class="badge badge-gray">{{ total }}</span></h2>
-          <form class="flex flex-wrap gap-2" @submit.prevent="applyFilters">
-            <input v-model="filterUser" type="number" :aria-label="t('rewardCards.admin.filterUser')" min="1" :max="Number.MAX_SAFE_INTEGER" class="input w-32" :placeholder="t('rewardCards.admin.user')" />
-            <select v-model="filterStatus" class="input w-32" :aria-label="t('rewardCards.admin.filterStatus')">
+        <header class="space-y-4 border-b border-gray-200 p-5 dark:border-dark-700">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <nav class="flex flex-wrap gap-2">
+              <button
+                type="button"
+                class="btn btn-sm"
+                :class="activeTab === 'cards' ? 'btn-primary' : 'btn-secondary'"
+                @click="activeTab = 'cards'"
+              >
+                卡片明细与流水
+                <span class="ml-1 rounded-full bg-black/10 px-1.5 text-xs tabular-nums dark:bg-white/10">{{ total }}</span>
+              </button>
+              <button
+                type="button"
+                class="btn btn-sm"
+                :class="activeTab === 'sku' ? 'btn-primary' : 'btn-secondary'"
+                @click="activeTab = 'sku'"
+              >
+                按 SKU / 型号统计
+                <span class="ml-1 rounded-full bg-black/10 px-1.5 text-xs tabular-nums dark:bg-white/10">{{ summary?.by_sku?.length ?? 0 }}</span>
+              </button>
+              <button
+                type="button"
+                class="btn btn-sm"
+                :class="activeTab === 'users' ? 'btn-primary' : 'btn-secondary'"
+                @click="activeTab = 'users'"
+              >
+                按用户分发统计
+                <span class="ml-1 rounded-full bg-black/10 px-1.5 text-xs tabular-nums dark:bg-white/10">{{ summary?.by_user?.length ?? 0 }}</span>
+              </button>
+            </nav>
+
+            <label class="inline-flex cursor-pointer items-center gap-2 text-sm text-gray-600 dark:text-dark-300">
+              <input
+                v-model="filterExcludeBots"
+                type="checkbox"
+                class="rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+                @change="applyFilters"
+              />
+              <span>隐藏种子号</span>
+            </label>
+          </div>
+
+          <form class="flex flex-wrap items-center gap-2" @submit.prevent="applyFilters">
+            <input
+              v-model.trim="filterSearch"
+              type="search"
+              class="input min-w-52 flex-1"
+              placeholder="搜索卡号 / 标题 / SKU / 用户名 / 邮箱 / 用户 ID…"
+            />
+            <input
+              v-model="filterUser"
+              type="number"
+              :aria-label="t('rewardCards.admin.filterUser')"
+              min="1"
+              :max="Number.MAX_SAFE_INTEGER"
+              class="input w-28"
+              :placeholder="t('rewardCards.admin.user')"
+            />
+            <select v-model="filterStatus" class="input w-36" :aria-label="t('rewardCards.admin.filterStatus')">
               <option value="">{{ t('rewardCards.admin.allStatuses') }}</option>
               <option v-for="(label, status) in cardStatusLabels" :key="status" :value="status">{{ t(label) }}</option>
             </select>
-            <button class="btn btn-secondary" :disabled="loading">{{ t('rewardCards.admin.search') }}</button>
+            <button type="submit" class="btn btn-secondary" :disabled="loading">{{ t('rewardCards.admin.search') }}</button>
+            <button
+              v-if="hasActiveFilters"
+              type="button"
+              class="btn btn-ghost btn-sm"
+              @click="resetFilters"
+            >
+              重置筛选
+            </button>
           </form>
+
+          <div v-if="filterSKU" class="flex items-center gap-2 text-xs">
+            <span class="text-gray-500 dark:text-dark-400">当前 SKU 筛选：</span>
+            <span class="inline-flex items-center gap-1 rounded-full bg-primary-50 px-2.5 py-0.5 font-mono text-primary-700 dark:bg-primary-900/30 dark:text-primary-300">
+              {{ filterSKU }}
+              <button type="button" class="hover:text-red-500" @click="filterSKU = ''; applyFilters()">×</button>
+            </span>
+          </div>
         </header>
-        <div v-if="listError" role="alert" class="flex items-center justify-center gap-3 p-6 text-sm text-red-600 dark:text-red-400">
-          {{ listError }} <button class="btn btn-secondary btn-sm" @click="load(page)">{{ t('rewardCards.retry') }}</button>
-        </div>
-        <div v-else-if="loading" role="status" class="p-8 text-center text-sm">{{ t('rewardCards.admin.loading') }}</div>
-        <div v-else-if="!items.length" class="p-8 text-center text-sm text-gray-500 dark:text-dark-400">{{ t('rewardCards.admin.empty') }}</div>
-        <div v-else class="overflow-x-auto">
-          <table class="table whitespace-nowrap">
-            <thead>
-              <tr>
-                <th>{{ t('rewardCards.admin.card') }}</th><th>{{ t('rewardCards.admin.user') }}</th><th>{{ t('rewardCards.models') }}</th><th>{{ t('rewardCards.admin.balance') }}</th>
-                <th>{{ t('rewardCards.admin.expires') }}</th><th>{{ t('rewardCards.admin.status') }}</th><th>{{ t('rewardCards.admin.actions') }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="card in items" :key="card.id">
-                <td>
-                  <div class="max-w-52 truncate font-medium" :title="card.title">{{ card.title }}</div>
-                  <span class="font-mono text-xs text-gray-500 dark:text-dark-400">{{ card.card_code?.trim() || ('#' + card.id) }}</span>
-                </td>
-                <td>{{ card.user_id }}</td>
-                <td class="max-w-56 truncate font-mono text-xs" :title="card.model_patterns.join(', ')">{{ card.model_patterns.join(', ') }}</td>
-                <td class="tabular-nums">{{ cardBalance(card).remaining.toLocaleString() }} / {{ cardBalance(card).total.toLocaleString() }} {{ t('rewardCards.etoken.unit') }}</td>
-                <td>{{ card.expires_at ? formatDateTime(card.expires_at) : t('rewardCards.noExpiry') }}</td>
-                <td>
-                  <span class="badge" :class="statusStyles[cardStatus(card, now)]">
-                    {{ t(cardStatusLabels[cardStatus(card, now)]) }}
-                  </span>
-                </td>
-                <td>
-                  <button v-if="canRevoke(card)" class="text-red-600 hover:underline dark:text-red-400" @click="revokeTarget = card">{{ t('rewardCards.admin.revoke') }}</button>
-                  <span v-else>—</span>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <Pagination v-if="total > pageSize && !listError" :page="page" :page-size="pageSize" :total="total" :show-page-size-selector="false" @update:page="load" />
+
+        <!-- Tab 1: Card List & Real Usage Ledger -->
+        <template v-if="activeTab === 'cards'">
+          <div v-if="listError" role="alert" class="flex items-center justify-center gap-3 p-6 text-sm text-red-600 dark:text-red-400">
+            {{ listError }} <button class="btn btn-secondary btn-sm" @click="load(page)">{{ t('rewardCards.retry') }}</button>
+          </div>
+          <div v-else-if="loading" role="status" class="p-8 text-center text-sm">{{ t('rewardCards.admin.loading') }}</div>
+          <div v-else-if="!items.length" class="p-8 text-center text-sm text-gray-500 dark:text-dark-400">{{ t('rewardCards.admin.empty') }}</div>
+          <div v-else class="overflow-x-auto">
+            <table class="table whitespace-nowrap text-sm">
+              <thead>
+                <tr>
+                  <th>{{ t('rewardCards.admin.card') }}</th>
+                  <th>持卡用户</th>
+                  <th>{{ t('rewardCards.models') }}</th>
+                  <th>已用 / 剩余 / 总额 (eToken)</th>
+                  <th>{{ t('rewardCards.admin.status') }}</th>
+                  <th>流水</th>
+                  <th>{{ t('rewardCards.admin.expires') }}</th>
+                  <th>{{ t('rewardCards.admin.actions') }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="card in items" :key="card.id">
+                  <td>
+                    <div class="max-w-52 truncate font-medium" :title="card.title">{{ card.title }}</div>
+                    <div class="flex items-center gap-1.5 font-mono text-xs text-gray-500 dark:text-dark-400">
+                      <span>{{ card.card_code?.trim() || ('#' + card.id) }}</span>
+                      <span v-if="card.sku_code" class="rounded bg-gray-100 px-1 text-[10px] dark:bg-dark-800">{{ card.sku_code }}</span>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        class="font-mono text-xs font-semibold text-primary-600 hover:underline dark:text-primary-400"
+                        @click="filterByUser(card.user_id)"
+                      >
+                        #{{ card.user_id }}
+                      </button>
+                      <span v-if="card.is_seed_bot" class="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">种子</span>
+                    </div>
+                    <div class="max-w-40 truncate text-xs text-gray-500 dark:text-dark-400" :title="card.user_email || card.username">
+                      {{ card.username || card.user_email || '—' }}
+                    </div>
+                  </td>
+                  <td class="max-w-44 truncate font-mono text-xs" :title="card.model_patterns.join(', ')">
+                    {{ card.display_label || card.model_patterns.join(', ') }}
+                  </td>
+                  <td class="tabular-nums">
+                    <div class="text-xs">
+                      <span class="font-medium text-emerald-600 dark:text-emerald-400">{{ formatCompactTokens(card.used_units / UNITS_PER_TOKEN) }}</span>
+                      <span class="text-gray-400"> / </span>
+                      <span>{{ formatCompactTokens(cardBalance(card).remaining) }}</span>
+                      <span class="text-gray-400"> / {{ formatCompactTokens(cardBalance(card).total) }}</span>
+                    </div>
+                    <div class="mt-1 h-1.5 w-28 overflow-hidden rounded-full bg-gray-200 dark:bg-dark-700">
+                      <div
+                        class="h-full rounded-full bg-emerald-500"
+                        :style="{ width: cardUsedPercent(card) + '%' }"
+                      />
+                    </div>
+                  </td>
+                  <td>
+                    <span class="badge" :class="statusStyleFor(cardStatus(card, now))">
+                      {{ t(cardStatusLabelKey(cardStatus(card, now))) }}
+                    </span>
+                  </td>
+                  <td class="tabular-nums">
+                    <button
+                      type="button"
+                      class="btn btn-secondary btn-sm"
+                      @click="openAdminLedger(card)"
+                    >
+                      真实流水
+                      <span v-if="card.ledger_count > 0" class="ml-1 rounded-full bg-emerald-500/15 px-1.5 text-xs text-emerald-700 dark:text-emerald-300">
+                        {{ card.ledger_count }}
+                      </span>
+                    </button>
+                  </td>
+                  <td class="text-xs text-gray-500 dark:text-dark-400">
+                    {{ card.expires_at ? formatDateTime(card.expires_at) : t('rewardCards.noExpiry') }}
+                  </td>
+                  <td>
+                    <button
+                      v-if="canRevoke(card)"
+                      class="text-xs text-red-600 hover:underline dark:text-red-400"
+                      @click="revokeTarget = card"
+                    >
+                      {{ t('rewardCards.admin.revoke') }}
+                    </button>
+                    <span v-else class="text-gray-400">—</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <Pagination
+            v-if="total > pageSize && !listError"
+            :page="page"
+            :page-size="pageSize"
+            :total="total"
+            :show-page-size-selector="false"
+            @update:page="load"
+          />
+        </template>
+
+        <!-- Tab 2: By SKU / Model Breakdown -->
+        <template v-else-if="activeTab === 'sku'">
+          <div v-if="summaryLoading" class="p-8 text-center text-sm text-gray-500">正在加载 SKU 统计…</div>
+          <div v-else-if="!summary?.by_sku?.length" class="p-8 text-center text-sm text-gray-500">暂无 SKU 分布数据</div>
+          <div v-else class="overflow-x-auto">
+            <table class="table whitespace-nowrap text-sm">
+              <thead>
+                <tr>
+                  <th>SKU / 标签</th>
+                  <th class="text-right">总张数</th>
+                  <th class="text-right">未启用</th>
+                  <th class="text-right">挂单中</th>
+                  <th class="text-right">已启用</th>
+                  <th class="text-right">已耗尽</th>
+                  <th class="text-right">总发放 eToken</th>
+                  <th class="text-right">真实已消耗</th>
+                  <th class="text-right">消耗率</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in summary.by_sku" :key="row.sku_code || row.display_label">
+                  <td>
+                    <div class="font-medium">{{ row.display_label || row.sku_code || '未分类' }}</div>
+                    <div v-if="row.sku_code" class="font-mono text-xs text-gray-500 dark:text-dark-400">{{ row.sku_code }}</div>
+                  </td>
+                  <td class="text-right font-semibold tabular-nums">{{ row.total_cards.toLocaleString() }}</td>
+                  <td class="text-right tabular-nums text-primary-600 dark:text-primary-400">{{ row.sealed_cards.toLocaleString() }}</td>
+                  <td class="text-right tabular-nums text-indigo-600 dark:text-indigo-400">{{ row.listed_cards.toLocaleString() }}</td>
+                  <td class="text-right tabular-nums text-emerald-600 dark:text-emerald-400">{{ row.active_cards.toLocaleString() }}</td>
+                  <td class="text-right tabular-nums text-gray-500">{{ row.exhausted_cards.toLocaleString() }}</td>
+                  <td class="text-right tabular-nums">{{ formatCompactTokens(row.total_units / UNITS_PER_TOKEN) }}</td>
+                  <td class="text-right tabular-nums text-emerald-600 dark:text-emerald-400">{{ formatCompactTokens(row.used_units / UNITS_PER_TOKEN) }}</td>
+                  <td class="text-right tabular-nums">{{ calcRate(row.used_units, row.total_units) }}%</td>
+                  <td>
+                    <button type="button" class="btn btn-secondary btn-sm" @click="filterBySKU(row.sku_code)">查看卡片</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </template>
+
+        <!-- Tab 3: By User Distribution -->
+        <template v-else-if="activeTab === 'users'">
+          <div v-if="summaryLoading" class="p-8 text-center text-sm text-gray-500">正在加载用户分发统计…</div>
+          <div v-else-if="!summary?.by_user?.length" class="p-8 text-center text-sm text-gray-500">暂无用户分发数据</div>
+          <div v-else class="overflow-x-auto">
+            <table class="table whitespace-nowrap text-sm">
+              <thead>
+                <tr>
+                  <th>用户</th>
+                  <th class="text-right">总张数</th>
+                  <th class="text-right">未启用</th>
+                  <th class="text-right">挂单中</th>
+                  <th class="text-right">已启用</th>
+                  <th class="text-right">总发放 eToken</th>
+                  <th class="text-right">真实已消耗</th>
+                  <th class="text-right">消耗率</th>
+                  <th>最近发卡</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="u in summary.by_user" :key="u.user_id">
+                  <td>
+                    <div class="flex items-center gap-1.5">
+                      <span class="font-mono font-semibold">#{{ u.user_id }}</span>
+                      <span class="font-medium">{{ u.username || u.user_email || '—' }}</span>
+                      <span v-if="u.is_seed_bot" class="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">种子</span>
+                    </div>
+                    <div v-if="u.user_email && u.username" class="text-xs text-gray-500 dark:text-dark-400">{{ u.user_email }}</div>
+                  </td>
+                  <td class="text-right font-semibold tabular-nums">{{ u.total_cards.toLocaleString() }}</td>
+                  <td class="text-right tabular-nums text-primary-600 dark:text-primary-400">{{ u.sealed_cards.toLocaleString() }}</td>
+                  <td class="text-right tabular-nums text-indigo-600 dark:text-indigo-400">{{ u.listed_cards.toLocaleString() }}</td>
+                  <td class="text-right tabular-nums text-emerald-600 dark:text-emerald-400">{{ u.active_cards.toLocaleString() }}</td>
+                  <td class="text-right tabular-nums">{{ formatCompactTokens(u.total_units / UNITS_PER_TOKEN) }}</td>
+                  <td class="text-right tabular-nums text-emerald-600 dark:text-emerald-400">{{ formatCompactTokens(u.used_units / UNITS_PER_TOKEN) }}</td>
+                  <td class="text-right tabular-nums">{{ calcRate(u.used_units, u.total_units) }}%</td>
+                  <td class="text-xs text-gray-500 dark:text-dark-400">{{ u.last_granted_at ? formatDateTime(u.last_granted_at) : '—' }}</td>
+                  <td>
+                    <button type="button" class="btn btn-secondary btn-sm" @click="filterByUser(u.user_id)">查看明细</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </template>
       </section>
+
+      <!-- Admin Real Usage Ledger & Circulation Drawer -->
+      <Teleport to="body">
+        <dialog
+          ref="ledgerDrawer"
+          aria-labelledby="admin-ledger-heading"
+          class="admin-ledger ml-auto mr-0 h-full max-h-full w-full max-w-xl flex-col bg-white text-gray-900 shadow-2xl backdrop:bg-black/50 open:flex dark:bg-dark-900 dark:text-white"
+          @close="clearAdminLedger"
+          @click.self="ledgerDrawer?.close()"
+        >
+          <div v-if="activeLedgerCard" class="flex min-h-0 flex-1 flex-col">
+            <header class="border-b border-gray-200 p-5 dark:border-dark-700">
+              <div class="flex items-center justify-between gap-3">
+                <h2 id="admin-ledger-heading" class="text-lg font-semibold">奖励卡真实使用流水</h2>
+                <button type="button" class="btn btn-ghost btn-icon" aria-label="关闭" @click="ledgerDrawer?.close()">
+                  <Icon name="x" size="md" />
+                </button>
+              </div>
+              <div class="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                <span class="font-medium">{{ activeLedgerCard.title }}</span>
+                <span class="font-mono text-xs text-gray-500 dark:text-dark-400">{{ activeLedgerCard.card_code || ('#' + activeLedgerCard.id) }}</span>
+                <span class="badge" :class="statusStyleFor(cardStatus(activeLedgerCard, now))">
+                  {{ t(cardStatusLabelKey(cardStatus(activeLedgerCard, now))) }}
+                </span>
+              </div>
+              <div class="mt-2 grid grid-cols-3 gap-2 rounded-lg bg-gray-50 p-3 text-xs dark:bg-dark-800/70">
+                <div>
+                  <div class="text-gray-500 dark:text-dark-400">当前持卡人</div>
+                  <div class="mt-0.5 truncate font-medium">#{{ activeLedgerCard.user_id }} {{ activeLedgerCard.username || activeLedgerCard.user_email || '' }}</div>
+                </div>
+                <div>
+                  <div class="text-gray-500 dark:text-dark-400">已消耗 / 总额度</div>
+                  <div class="mt-0.5 font-mono font-medium">
+                    {{ formatCompactTokens(activeLedgerCard.used_units / UNITS_PER_TOKEN) }} / {{ formatCompactTokens(activeLedgerCard.total_units / UNITS_PER_TOKEN) }}
+                  </div>
+                </div>
+                <div>
+                  <div class="text-gray-500 dark:text-dark-400">抵扣流水笔数</div>
+                  <div class="mt-0.5 font-mono font-semibold text-emerald-600 dark:text-emerald-400">{{ ledgerTotal }} 笔</div>
+                </div>
+              </div>
+              <div class="mt-3 flex gap-2">
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  :class="ledgerTab === 'usage' ? 'btn-primary' : 'btn-secondary'"
+                  @click="ledgerTab = 'usage'"
+                >
+                  API 抵扣流水 ({{ ledgerTotal }})
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  :class="ledgerTab === 'events' ? 'btn-primary' : 'btn-secondary'"
+                  @click="ledgerTab = 'events'"
+                >
+                  流转与生命周期 ({{ ledgerEvents.length }})
+                </button>
+              </div>
+            </header>
+
+            <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-3 text-sm">
+              <div v-if="ledgerError" class="space-y-3 py-8 text-center text-red-600 dark:text-red-400" role="alert">
+                <p>{{ ledgerError }}</p>
+                <button type="button" class="btn btn-secondary btn-sm" @click="loadAdminLedger(ledgerPage)">重试</button>
+              </div>
+              <p v-else-if="ledgerLoading" role="status" class="py-8 text-center text-gray-500">正在加载真实流水…</p>
+
+              <!-- Real API Deduction Ledger -->
+              <template v-else-if="ledgerTab === 'usage'">
+                <p v-if="!ledgerEntries.length" class="py-10 text-center text-gray-500 dark:text-dark-400">
+                  该卡片暂无真实 API 抵扣记录（未启用或尚未触发模型调用）。
+                </p>
+                <ul v-else class="divide-y divide-gray-100 dark:divide-dark-700">
+                  <li v-for="entry in ledgerEntries" :key="entry.id" class="py-3.5">
+                    <div class="flex items-start justify-between gap-3">
+                      <div class="min-w-0">
+                        <div class="truncate font-mono text-xs font-semibold text-gray-900 dark:text-white">
+                          {{ entry.effective_billing_model || entry.requested_model || 'unknown' }}
+                        </div>
+                        <div class="mt-0.5 text-xs text-gray-500 dark:text-dark-400">
+                          {{ formatDateTime(entry.created_at) }} · Key #{{ entry.api_key_id }} · 用户 #{{ entry.user_id }}
+                        </div>
+                      </div>
+                      <div class="shrink-0 text-right tabular-nums">
+                        <div class="font-mono text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                          −{{ (entry.units_deducted / UNITS_PER_TOKEN).toLocaleString() }} eToken
+                        </div>
+                        <div class="text-xs text-gray-500 dark:text-dark-400">
+                          抵扣 ${{ formatUsd(entry.covered_cost) }}
+                        </div>
+                      </div>
+                    </div>
+                    <div class="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-500 dark:text-dark-400">
+                      <span class="truncate font-mono" :title="entry.request_id">Req: {{ entry.request_id }}</span>
+                      <span class="tabular-nums">扣后剩余 {{ (entry.remaining_after / UNITS_PER_TOKEN).toLocaleString() }} eToken</span>
+                    </div>
+                  </li>
+                </ul>
+              </template>
+
+              <!-- Circulation / Lifecycle Timeline -->
+              <template v-else>
+                <p v-if="!ledgerEvents.length" class="py-10 text-center text-gray-500 dark:text-dark-400">暂无流转事件</p>
+                <ul v-else class="space-y-3 py-2">
+                  <li
+                    v-for="(ev, idx) in ledgerEvents"
+                    :key="idx"
+                    class="rounded-lg border border-gray-200 p-3 dark:border-dark-700"
+                  >
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="font-medium">{{ ev.summary }}</span>
+                      <span class="text-xs text-gray-500 dark:text-dark-400">{{ formatDateTime(ev.created_at) }}</span>
+                    </div>
+                    <div class="mt-1 flex flex-wrap gap-3 text-xs text-gray-500 dark:text-dark-400">
+                      <span v-if="ev.actor_id">发起/持有人: #{{ ev.actor_id }} {{ ev.actor_name }}</span>
+                      <span v-if="ev.peer_id">对手方: #{{ ev.peer_id }} {{ ev.peer_name }}</span>
+                    </div>
+                  </li>
+                </ul>
+              </template>
+            </div>
+
+            <Pagination
+              v-if="ledgerTab === 'usage' && ledgerTotal > ledgerPageSize"
+              :page="ledgerPage"
+              :page-size="ledgerPageSize"
+              :total="ledgerTotal"
+              :show-page-size-selector="false"
+              @update:page="loadAdminLedger"
+            />
+          </div>
+        </dialog>
+      </Teleport>
 
       <!-- User Picker Dialog -->
       <BaseDialog
@@ -478,9 +938,13 @@ import Icon from '@/components/icons/Icon.vue'
 import ETokenGuide from '@/components/rewards/ETokenGuide.vue'
 import RewardCardHolographic from '@/components/rewards/RewardCardHolographic.vue'
 import rewardCardsAPI, {
+  type AdminRewardCardEvent,
+  type AdminRewardCardItem,
   type AdminRewardCardQuery,
+  type AdminRewardCardSummary,
   type EmailPolicy,
   type ModelTokenCard,
+  type ModelTokenCardLedger,
   type RewardCardPickerModel,
   type RewardCardPickerUser,
   type RewardCardPickerUserSort,
@@ -488,7 +952,7 @@ import rewardCardsAPI, {
   type RewardCardTheme
 } from '@/api/rewardCards'
 import { useAppStore } from '@/stores/app'
-import { cardBalance, cardStatus, cardStatusLabels, UNITS_PER_TOKEN, useCardClock } from '@/stores/rewardCards'
+import { cardBalance, cardStatus, cardStatusLabelKey, cardStatusLabels, UNITS_PER_TOKEN, useCardClock } from '@/stores/rewardCards'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { formatDateTime } from '@/utils/format'
 
@@ -497,12 +961,15 @@ const app = useAppStore()
 const now = useCardClock()
 const maxTokens = Math.floor(Number.MAX_SAFE_INTEGER / UNITS_PER_TOKEN)
 
+const showGrantForm = ref(false)
+const activeTab = ref<'cards' | 'sku' | 'users'>('cards')
+
 const tokenPresets = [
+  { label: '100K eToken', value: 100_000 },
+  { label: '200K eToken', value: 200_000 },
   { label: '1M eToken', value: 1_000_000 },
   { label: '5M eToken', value: 5_000_000 },
-  { label: '10M eToken', value: 10_000_000 },
-  { label: '20M eToken', value: 20_000_000 },
-  { label: '50M eToken', value: 50_000_000 }
+  { label: '10M eToken', value: 10_000_000 }
 ]
 
 const form = reactive({
@@ -515,7 +982,7 @@ const form = reactive({
   tokens: '' as number | '',
   expiry: '',
   theme: 'obsidian-gold' as RewardCardTheme,
-  claim: true,
+  initialStatus: 'sealed' as 'sealed' | 'pending_claim' | 'active',
   popup: true,
   email: 'none' as EmailPolicy
 })
@@ -529,7 +996,7 @@ function splitList(value: string) {
 
 const selectedPatterns = computed(() => splitList(form.patterns))
 const displayLabelOptions = computed(() => {
-  const providers = ['OpenAI', 'Anthropic', 'Gemini', 'DeepSeek']
+  const providers = ['OpenAI', 'Anthropic', 'Gemini', 'DeepSeek', 'GPT-6-Luna']
   const labels = selectedPatterns.value.filter(p => p !== '*' && p.length <= 80)
   return [...new Set([...providers, ...labels])]
 })
@@ -548,8 +1015,24 @@ function formatCompactTokens(tokens: number) {
   if (n >= 1_000_000_000) return `${(n / 1_000_000_000).toFixed(2)}B`
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`
-  return n.toLocaleString()
+  return Math.round(n).toLocaleString()
 }
+
+function calcRate(used: number, totalUnits: number) {
+  if (!totalUnits || totalUnits <= 0) return '0.0'
+  return ((used * 100) / totalUnits).toFixed(1)
+}
+
+function cardUsedPercent(card: ModelTokenCard) {
+  if (!card.total_units || card.total_units <= 0) return 0
+  return Math.min(100, Math.round((card.used_units * 100) / card.total_units))
+}
+
+const grantStatusHint = computed(() => {
+  if (form.initialStatus === 'sealed') return '发放后默认未启用（可交易/拆分，手动启用后抵扣）'
+  if (form.initialStatus === 'pending_claim') return '用户领取后进入未启用状态'
+  return '发放后立即进入 API 抵扣池'
+})
 
 const preview = computed<ModelTokenCard>(() => ({
   id: 0,
@@ -563,7 +1046,7 @@ const preview = computed<ModelTokenCard>(() => ({
   used_units: 0,
   reserved_units: 0,
   priority: form.priority,
-  status: form.claim ? 'pending_claim' : 'active',
+  status: form.initialStatus,
   expires_at: form.expiry || null
 }))
 
@@ -595,7 +1078,8 @@ async function grant() {
       platforms: splitList(form.platforms),
       total_tokens: Number(form.tokens),
       priority: Number(form.priority),
-      require_claim: form.claim,
+      require_claim: form.initialStatus === 'pending_claim',
+      initial_status: form.initialStatus,
       expires_at: expiry?.toISOString() ?? null,
       notify_in_app: form.popup,
       email_policy: form.email
@@ -603,13 +1087,200 @@ async function grant() {
     app.showSuccess(t('rewardCards.admin.granted', { user: card.user_id, id: card.id }))
     form.user = ''
     selectedUser.value = null
-    filterUser.value = ''
-    filterStatus.value = ''
-    applyFilters()
+    showGrantForm.value = false
+    refreshAll()
   } catch (err) {
     grantError.value = extractApiErrorMessage(err, t('rewardCards.admin.grantError'))
   } finally {
     submitting.value = false
+  }
+}
+
+// --- Summary & Filters ---
+const summary = ref<AdminRewardCardSummary | null>(null)
+const summaryLoading = ref(false)
+const overallUsageRate = computed(() => calcRate(summary.value?.used_units ?? 0, summary.value?.total_units ?? 0))
+
+const items = ref<AdminRewardCardItem[]>([])
+const filterSearch = ref('')
+const filterUser = ref<number | ''>('')
+const filterStatus = ref<RewardCardStatus | ''>('')
+const filterSKU = ref('')
+const filterExcludeBots = ref(false)
+const pageSize = 20
+const page = ref(1)
+const total = ref(0)
+const loading = ref(false)
+const listError = ref('')
+
+const statusStyles: Record<string, string> = {
+  sealed: 'badge-primary',
+  listed: 'badge-info',
+  active: 'badge-success',
+  pending_claim: 'badge-warning',
+  exhausted: 'badge-gray',
+  revoked: 'badge-danger',
+  expired: 'badge-gray'
+}
+
+function statusStyleFor(status: string) {
+  return statusStyles[status] ?? 'badge-gray'
+}
+
+const hasActiveFilters = computed(() =>
+  Boolean(filterSearch.value || filterUser.value || filterStatus.value || filterSKU.value || filterExcludeBots.value)
+)
+
+function buildFilterQuery(): Omit<AdminRewardCardQuery, 'page' | 'page_size'> {
+  return {
+    user_id: filterUser.value ? Number(filterUser.value) : undefined,
+    status: filterStatus.value || undefined,
+    sku_code: filterSKU.value || undefined,
+    search: filterSearch.value || undefined,
+    exclude_seed_bots: filterExcludeBots.value || undefined
+  }
+}
+
+let listReq = 0
+let summaryReq = 0
+
+function applyFilters() {
+  void loadSummary()
+  void load(1)
+}
+
+function resetFilters() {
+  filterSearch.value = ''
+  filterUser.value = ''
+  filterStatus.value = ''
+  filterSKU.value = ''
+  filterExcludeBots.value = false
+  applyFilters()
+}
+
+function filterByUser(userId: number) {
+  filterUser.value = userId
+  activeTab.value = 'cards'
+  applyFilters()
+}
+
+function filterBySKU(sku: string) {
+  filterSKU.value = sku
+  activeTab.value = 'cards'
+  applyFilters()
+}
+
+function refreshAll() {
+  void loadSummary()
+  void load(page.value)
+}
+
+async function loadSummary() {
+  const current = ++summaryReq
+  summaryLoading.value = true
+  try {
+    const res = await rewardCardsAPI.adminSummary(buildFilterQuery())
+    if (current === summaryReq) summary.value = res
+  } catch {
+    // Keep existing summary visible on transient refresh error
+  } finally {
+    if (current === summaryReq) summaryLoading.value = false
+  }
+}
+
+async function load(next: number) {
+  const current = ++listReq
+  loading.value = true
+  listError.value = ''
+  page.value = next
+  try {
+    const result = await rewardCardsAPI.adminList({ ...buildFilterQuery(), page: next, page_size: pageSize })
+    if (current !== listReq) return
+    items.value = result.items ?? []
+    total.value = result.total
+    const lastPage = Math.max(1, Math.ceil(total.value / pageSize))
+    if (next > lastPage) void load(lastPage)
+  } catch (err) {
+    if (current === listReq) listError.value = extractApiErrorMessage(err, t('rewardCards.admin.loadError'))
+  } finally {
+    if (current === listReq) loading.value = false
+  }
+}
+
+// --- Admin Real Usage Ledger Drawer ---
+const ledgerDrawer = ref<HTMLDialogElement>()
+const activeLedgerCard = ref<AdminRewardCardItem | null>(null)
+const ledgerTab = ref<'usage' | 'events'>('usage')
+const ledgerEntries = ref<ModelTokenCardLedger[]>([])
+const ledgerEvents = ref<AdminRewardCardEvent[]>([])
+const ledgerTotal = ref(0)
+const ledgerPage = ref(1)
+const ledgerPageSize = 30
+const ledgerLoading = ref(false)
+const ledgerError = ref('')
+let ledgerReq = 0
+
+function openAdminLedger(card: AdminRewardCardItem) {
+  activeLedgerCard.value = card
+  ledgerTab.value = 'usage'
+  ledgerDrawer.value?.showModal()
+  void loadAdminLedger(1)
+}
+
+function clearAdminLedger() {
+  ledgerReq++
+  activeLedgerCard.value = null
+  ledgerEntries.value = []
+  ledgerEvents.value = []
+  ledgerTotal.value = 0
+}
+
+async function loadAdminLedger(next: number) {
+  if (!activeLedgerCard.value) return
+  const current = ++ledgerReq
+  ledgerLoading.value = true
+  ledgerError.value = ''
+  ledgerPage.value = next
+  try {
+    const detail = await rewardCardsAPI.adminLedger(
+      activeLedgerCard.value.id,
+      ledgerPageSize,
+      (next - 1) * ledgerPageSize
+    )
+    if (current !== ledgerReq) return
+    activeLedgerCard.value = detail.card
+    ledgerEntries.value = detail.ledgers ?? []
+    ledgerTotal.value = detail.total_ledgers ?? 0
+    ledgerEvents.value = detail.events ?? []
+  } catch (err) {
+    if (current === ledgerReq) ledgerError.value = extractApiErrorMessage(err, t('rewardCards.ledgerError'))
+  } finally {
+    if (current === ledgerReq) ledgerLoading.value = false
+  }
+}
+
+// --- Revoke ---
+const revokeTarget = ref<AdminRewardCardItem | null>(null)
+const revoking = ref(false)
+
+function canRevoke(card: ModelTokenCard) {
+  const status = cardStatus(card, now.value)
+  return status === 'pending_claim' || status === 'active' || status === 'sealed'
+}
+
+async function revoke() {
+  if (!revokeTarget.value || revoking.value) return
+  revoking.value = true
+  try {
+    const result = await rewardCardsAPI.revoke(revokeTarget.value.id)
+    if (!result.ok) throw new Error(t('rewardCards.admin.revokeError'))
+    revokeTarget.value = null
+    app.showSuccess(t('rewardCards.admin.revoked'))
+    refreshAll()
+  } catch (err) {
+    app.showError(extractApiErrorMessage(err, t('rewardCards.admin.revokeError')))
+  } finally {
+    revoking.value = false
   }
 }
 
@@ -734,72 +1405,24 @@ function applyModelSelection() {
   modelPickerOpen.value = false
 }
 
-// --- Grant History ---
-const items = ref<ModelTokenCard[]>([])
-const filterUser = ref<number | ''>('')
-const filterStatus = ref<RewardCardStatus | ''>('')
-const pageSize = 20
-const page = ref(1)
-const total = ref(0)
-const loading = ref(false)
-const listError = ref('')
-const statusStyles = {
-  active: 'badge-success',
-  pending_claim: 'badge-warning',
-  exhausted: 'badge-gray',
-  revoked: 'badge-danger',
-  expired: 'badge-gray'
-}
-let filters: AdminRewardCardQuery = {}
-let request = 0
-
-function applyFilters() {
-  filters = { user_id: filterUser.value || undefined, status: filterStatus.value || undefined }
+onMounted(() => {
+  void loadSummary()
   void load(1)
-}
-
-async function load(next: number) {
-  const current = ++request
-  loading.value = true
-  listError.value = ''
-  page.value = next
-  try {
-    const result = await rewardCardsAPI.adminList({ ...filters, page: next, page_size: pageSize })
-    if (current !== request) return
-    items.value = result.items ?? []
-    total.value = result.total
-    const lastPage = Math.max(1, Math.ceil(total.value / pageSize))
-    if (next > lastPage) void load(lastPage)
-  } catch (err) {
-    if (current === request) listError.value = extractApiErrorMessage(err, t('rewardCards.admin.loadError'))
-  } finally {
-    if (current === request) loading.value = false
-  }
-}
-
-const revokeTarget = ref<ModelTokenCard | null>(null)
-const revoking = ref(false)
-
-function canRevoke(card: ModelTokenCard) {
-  const status = cardStatus(card, now.value)
-  return status === 'pending_claim' || status === 'active'
-}
-
-async function revoke() {
-  if (!revokeTarget.value || revoking.value) return
-  revoking.value = true
-  try {
-    const result = await rewardCardsAPI.revoke(revokeTarget.value.id)
-    if (!result.ok) throw new Error(t('rewardCards.admin.revokeError'))
-    revokeTarget.value = null
-    app.showSuccess(t('rewardCards.admin.revoked'))
-    void load(page.value)
-  } catch (err) {
-    app.showError(extractApiErrorMessage(err, t('rewardCards.admin.revokeError')))
-  } finally {
-    revoking.value = false
-  }
-}
-
-onMounted(() => load(1))
+})
 </script>
+
+<style scoped>
+.admin-ledger[open] {
+  animation: admin-slide-in 220ms ease-out;
+}
+@keyframes admin-slide-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .admin-ledger[open] {
+    animation: none;
+  }
+}
+</style>

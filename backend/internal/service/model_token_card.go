@@ -15,6 +15,8 @@ const (
 	RewardUnitsPerCacheReadToken = 2
 
 	ModelTokenCardStatusPendingClaim = "pending_claim"
+	ModelTokenCardStatusSealed       = "sealed"
+	ModelTokenCardStatusListed       = "listed"
 	ModelTokenCardStatusActive       = "active"
 	ModelTokenCardStatusExhausted    = "exhausted"
 	ModelTokenCardStatusExpired      = "expired"
@@ -26,6 +28,8 @@ var (
 	ErrModelTokenCardInvalidStatus      = infraerrors.BadRequest("MODEL_TOKEN_CARD_INVALID_STATUS", "invalid reward card status")
 	ErrModelTokenCardNotFound           = infraerrors.NotFound("MODEL_TOKEN_CARD_NOT_FOUND", "reward card not found")
 	ErrModelTokenCardNotClaimable       = infraerrors.Conflict("MODEL_TOKEN_CARD_NOT_CLAIMABLE", "reward card cannot be claimed")
+	ErrModelTokenCardNotActivatable     = infraerrors.Conflict("MODEL_TOKEN_CARD_NOT_ACTIVATABLE", "reward card cannot be activated")
+	ErrModelTokenCardNotSplittable      = infraerrors.Conflict("MODEL_TOKEN_CARD_NOT_SPLITTABLE", "reward card cannot be split")
 	ErrModelTokenCardGrantConflict      = infraerrors.Conflict("MODEL_TOKEN_CARD_GRANT_CONFLICT", "grant operation already used for another card")
 	ErrModelTokenCardInvalidReservation = infraerrors.BadRequest("MODEL_TOKEN_CARD_INVALID_RESERVATION", "invalid reward card reservation")
 )

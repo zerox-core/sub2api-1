@@ -43,6 +43,49 @@ func (h *RewardCardHandler) Claim(c *gin.Context) {
 	response.Success(c, gin.H{"card": card})
 }
 
+func (h *RewardCardHandler) Activate(c *gin.Context) {
+	subject, ok := requireAuth(c)
+	if !ok {
+		return
+	}
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		response.BadRequest(c, "Invalid card ID")
+		return
+	}
+	card, err := h.cards.ActivateCard(c.Request.Context(), id, subject.UserID)
+	if response.ErrorFrom(c, err) {
+		return
+	}
+	response.Success(c, gin.H{"card": card})
+}
+
+type splitRewardCardRequest struct {
+	Parts int `json:"parts" binding:"required,min=2,max=10"`
+}
+
+func (h *RewardCardHandler) Split(c *gin.Context) {
+	subject, ok := requireAuth(c)
+	if !ok {
+		return
+	}
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		response.BadRequest(c, "Invalid card ID")
+		return
+	}
+	var req splitRewardCardRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "Invalid split parts (must be between 2 and 10)")
+		return
+	}
+	cards, err := h.cards.SplitCard(c.Request.Context(), id, subject.UserID, req.Parts)
+	if response.ErrorFrom(c, err) {
+		return
+	}
+	response.Success(c, gin.H{"cards": cards})
+}
+
 func (h *RewardCardHandler) Ledgers(c *gin.Context) {
 	subject, ok := requireAuth(c)
 	if !ok {

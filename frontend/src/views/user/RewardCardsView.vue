@@ -17,17 +17,20 @@
         </button>
       </header>
 
-      <nav :aria-label="t('rewardCards.statusFilter')" class="flex gap-4 border-b border-gray-200 dark:border-dark-700 sm:gap-8">
+      <nav :aria-label="t('rewardCards.statusFilter')" class="flex flex-wrap gap-4 border-b border-gray-200 dark:border-dark-700 sm:gap-7">
         <button
           v-for="(tab, key) in tabs" :key="key" :aria-pressed="selected === key"
-          class="flex items-center gap-1 border-b-2 pb-3 text-sm font-medium sm:gap-2"
+          class="flex items-center gap-1.5 border-b-2 pb-3 text-sm font-medium transition-colors"
           :class="selected === key
             ? 'border-primary-500 text-primary-600 dark:text-primary-400'
             : 'border-transparent text-gray-500 hover:text-primary-500 dark:text-dark-400'"
           @click="selected = key"
         >
           {{ tab.label }}
-          <span class="rounded-full px-1.5 text-xs tabular-nums" :class="key === 'pending' && tab.cards.length ? 'badge-warning' : 'badge-gray'">
+          <span
+            class="rounded-full px-1.5 text-xs tabular-nums"
+            :class="key === 'pending' && tab.cards.length ? 'badge-warning' : key === 'sealed' && tab.cards.length ? 'badge-primary' : 'badge-gray'"
+          >
             {{ tab.cards.length }}
           </span>
         </button>
@@ -41,26 +44,124 @@
       <div v-else-if="tabs[selected].cards.length" class="wallet-grid grid gap-x-6 gap-y-8">
         <section v-for="card in tabs[selected].cards" :key="card.id" class="min-w-0">
           <RewardCardHolographic :card="card" />
-          <div class="mt-3 flex items-center justify-between gap-2">
+          <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
             <span class="truncate text-xs text-gray-500 dark:text-dark-400" :title="card.platforms?.join(', ')">
               {{ card.platforms?.join(', ') || t('rewardCards.allPlatforms') }}
             </span>
-            <button v-if="selected === 'pending'" class="btn btn-primary btn-sm shrink-0" @click="store.claimTarget = card">
-              <Icon name="gift" size="sm" /> {{ t('rewardCards.claimNow') }}
-            </button>
-            <button v-else class="btn btn-secondary btn-sm shrink-0" @click="openLedger(card)">
-              {{ t('rewardCards.ledger') }} <Icon name="chevronRight" size="xs" />
-            </button>
+
+            <template v-if="selected === 'pending'">
+              <button class="btn btn-primary btn-sm shrink-0" @click="store.claimTarget = card">
+                <Icon name="gift" size="sm" /> {{ t('rewardCards.claimNow') }}
+              </button>
+            </template>
+
+            <template v-else-if="selected === 'sealed'">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button class="btn btn-primary btn-sm shrink-0" @click="activateTarget = card">
+                  <Icon name="bolt" size="xs" /> {{ t('rewardCards.activate') }}
+                </button>
+                <button
+                  v-if="canSplit(card)"
+                  class="btn btn-secondary btn-sm shrink-0"
+                  @click="openSplit(card)"
+                >
+                  {{ t('rewardCards.split') }}
+                </button>
+                <RouterLink to="/portal" class="btn btn-ghost btn-sm shrink-0">
+                  {{ t('rewardCards.goTrade') }}
+                </RouterLink>
+              </div>
+            </template>
+
+            <template v-else-if="selected === 'listed'">
+              <div class="flex items-center gap-1.5">
+                <RouterLink to="/portal" class="btn btn-secondary btn-sm shrink-0">
+                  {{ t('rewardCards.goTrade') }}
+                </RouterLink>
+              </div>
+            </template>
+
+            <template v-else>
+              <button class="btn btn-secondary btn-sm shrink-0" @click="openLedger(card)">
+                {{ t('rewardCards.ledger') }} <Icon name="chevronRight" size="xs" />
+              </button>
+            </template>
           </div>
         </section>
       </div>
       <div v-else-if="!store.error" class="card empty-state py-14 text-center">
         <Icon name="creditCard" size="xl" class="mx-auto mb-3 text-gray-400 dark:text-dark-500" />
         <p class="text-sm text-gray-500 dark:text-dark-400">{{ tabs[selected].empty }}</p>
-        <button v-if="selected === 'active' && store.pendingCards.length" class="btn btn-primary mt-4" @click="selected = 'pending'">
+        <button v-if="selected !== 'pending' && store.pendingCards.length" class="btn btn-primary mt-4" @click="selected = 'pending'">
           {{ t('rewardCards.viewPending') }}
         </button>
       </div>
+
+      <!-- Manual Activate Confirmation -->
+      <ConfirmDialog
+        :show="!!activateTarget"
+        :title="t('rewardCards.activateTitle')"
+        :message="t('rewardCards.activateMessage', { title: activateTarget?.title ?? '' })"
+        :confirm-text="activating ? t('rewardCards.activating') : t('rewardCards.activate')"
+        @confirm="confirmActivate"
+        @cancel="!activating && (activateTarget = null)"
+      />
+
+      <!-- Split Unactivated Card Dialog -->
+      <BaseDialog
+        :show="!!splitTarget"
+        :title="t('rewardCards.splitTitle')"
+        width="narrow"
+        @close="!splitting && (splitTarget = null)"
+      >
+        <div v-if="splitTarget" class="space-y-4">
+          <p class="text-sm text-gray-600 dark:text-dark-300">{{ t('rewardCards.splitHint') }}</p>
+          <div class="rounded-lg border border-gray-200 bg-gray-50 p-3 text-sm dark:border-dark-700 dark:bg-dark-800/60">
+            <div class="font-medium">{{ splitTarget.title }}</div>
+            <div class="mt-0.5 font-mono text-xs text-gray-500 dark:text-dark-400">
+              {{ splitTarget.card_code || ('#' + splitTarget.id) }} · {{ cardBalance(splitTarget).total.toLocaleString() }} {{ t('rewardCards.etoken.unit') }}
+            </div>
+          </div>
+          <div>
+            <label class="input-label" for="split-parts-input">{{ t('rewardCards.splitParts') }} (2–10)</label>
+            <div class="mt-1.5 flex flex-wrap gap-2">
+              <button
+                v-for="n in [2, 4, 5, 10]"
+                :key="n"
+                type="button"
+                class="btn btn-sm"
+                :class="splitParts === n ? 'btn-primary' : 'btn-secondary'"
+                @click="splitParts = n"
+              >
+                {{ n }}
+              </button>
+              <input
+                id="split-parts-input"
+                v-model.number="splitParts"
+                type="number"
+                min="2"
+                max="10"
+                class="input w-20"
+              />
+            </div>
+            <p v-if="splitValid" class="mt-2 text-sm font-medium text-primary-600 dark:text-primary-400">
+              {{ t('rewardCards.splitPerCard', { tokens: splitPerCardTokens.toLocaleString() }) }}
+            </p>
+            <p v-else class="mt-2 text-xs text-red-600 dark:text-red-400">
+              {{ t('rewardCards.splitMinError') }}
+            </p>
+            <p v-if="splitError" class="mt-2 text-xs text-red-600 dark:text-red-400" role="alert">{{ splitError }}</p>
+          </div>
+        </div>
+        <template #footer>
+          <button type="button" class="btn btn-secondary" :disabled="splitting" @click="splitTarget = null">
+            {{ t('rewardCards.admin.cancel') }}
+          </button>
+          <button type="button" class="btn btn-primary" :disabled="splitting || !splitValid" @click="confirmSplit">
+            {{ splitting ? t('rewardCards.splitting') : t('rewardCards.split') }}
+          </button>
+        </template>
+      </BaseDialog>
 
       <Teleport to="body">
         <dialog
@@ -117,33 +218,119 @@ import CardVault from '@/components/assets/CardVault.vue'
 const preview = import.meta.env.VITE_MOCK_API === '1'
 import { useI18n } from 'vue-i18n'
 import { computed, onMounted, ref, watch } from 'vue'
+import { RouterLink, useRoute } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import BaseDialog from '@/components/common/BaseDialog.vue'
+import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import ETokenGuide from '@/components/rewards/ETokenGuide.vue'
 import RewardCardHolographic from '@/components/rewards/RewardCardHolographic.vue'
-import { useRoute } from 'vue-router'
 import rewardCardsAPI, { type ModelTokenCard, type ModelTokenCardLedger } from '@/api/rewardCards'
-import { UNITS_PER_TOKEN, useRewardCardsStore } from '@/stores/rewardCards'
+import { useAppStore } from '@/stores/app'
+import { cardBalance, UNITS_PER_TOKEN, useRewardCardsStore } from '@/stores/rewardCards'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { formatDateTime } from '@/utils/format'
 
 const { t } = useI18n()
+const app = useAppStore()
 const store = useRewardCardsStore()
+
 const tabs = computed(() => ({
-  active: { label: t('rewardCards.status.active'), empty: t('rewardCards.emptyActive'), cards: store.activeCards },
-  pending: { label: t('rewardCards.status.pending_claim'), empty: t('rewardCards.emptyPending'), cards: store.pendingCards },
-  history: { label: t('rewardCards.history'), empty: t('rewardCards.emptyHistory'), cards: store.historyCards }
+  sealed: { label: t('rewardCards.tabs.sealed'), empty: t('rewardCards.emptySealed'), cards: store.sealedCards },
+  active: { label: t('rewardCards.tabs.active'), empty: t('rewardCards.emptyActive'), cards: store.activeCards },
+  listed: { label: t('rewardCards.tabs.listed'), empty: t('rewardCards.emptyListed'), cards: store.listedCards },
+  pending: { label: t('rewardCards.tabs.pending'), empty: t('rewardCards.emptyPending'), cards: store.pendingCards },
+  history: { label: t('rewardCards.tabs.history'), empty: t('rewardCards.emptyHistory'), cards: store.historyCards }
 }))
-const selected = ref<keyof typeof tabs.value>('active')
+type TabKey = keyof typeof tabs.value
+const selected = ref<TabKey>('sealed')
 const route = useRoute()
+
 watch(() => route.query.tab, tab => {
-  selected.value = tab === 'pending' ? 'pending' : 'active'
+  if (tab === 'pending' || tab === 'active' || tab === 'sealed' || tab === 'listed' || tab === 'history') {
+    selected.value = tab
+  }
 }, { immediate: true })
-watch(() => store.claimTarget, (card, previous) => {
-  if (!card && previous && store.activeCards.some(item => item.id === previous.id)) selected.value = 'active'
+
+// Auto-switch to active if user has active cards and no sealed cards on first load
+watch(() => store.cards, () => {
+  if (route.query.tab) return
+  if (selected.value === 'sealed' && !store.sealedCards.length) {
+    if (store.activeCards.length) selected.value = 'active'
+    else if (store.pendingCards.length) selected.value = 'pending'
+  }
 })
 
+// After claiming, cards enter 'sealed' (unactivated), so switch to sealed tab
+watch(() => store.claimTarget, (card, previous) => {
+  if (!card && previous) {
+    if (store.sealedCards.some(item => item.id === previous.id)) selected.value = 'sealed'
+    else if (store.activeCards.some(item => item.id === previous.id)) selected.value = 'active'
+  }
+})
+
+// --- Activate (sealed -> active) ---
+const activateTarget = ref<ModelTokenCard | null>(null)
+const activating = ref(false)
+
+async function confirmActivate() {
+  if (!activateTarget.value || activating.value) return
+  activating.value = true
+  try {
+    await store.activateCard(activateTarget.value.id)
+    activateTarget.value = null
+    app.showSuccess(t('rewardCards.activateSuccess'))
+    selected.value = 'active'
+  } catch (err) {
+    app.showError(extractApiErrorMessage(err, t('rewardCards.activateError')))
+  } finally {
+    activating.value = false
+  }
+}
+
+// --- Split (sealed -> N sealed child cards) ---
+const splitTarget = ref<ModelTokenCard | null>(null)
+const splitParts = ref(2)
+const splitting = ref(false)
+const splitError = ref('')
+
+function canSplit(card: ModelTokenCard) {
+  return card.used_units === 0 && card.reserved_units === 0 && card.total_units >= 200_000
+}
+
+function openSplit(card: ModelTokenCard) {
+  splitTarget.value = card
+  splitParts.value = 2
+  splitError.value = ''
+}
+
+const splitPerCardTokens = computed(() => {
+  if (!splitTarget.value || !Number.isInteger(splitParts.value) || splitParts.value < 2 || splitParts.value > 10) return 0
+  return Math.floor(splitTarget.value.total_units / splitParts.value / UNITS_PER_TOKEN)
+})
+
+const splitValid = computed(() => {
+  if (!splitTarget.value || !Number.isInteger(splitParts.value) || splitParts.value < 2 || splitParts.value > 10) return false
+  return splitTarget.value.total_units % splitParts.value === 0 && (splitTarget.value.total_units / splitParts.value) >= 100_000
+})
+
+async function confirmSplit() {
+  if (!splitTarget.value || !splitValid.value || splitting.value) return
+  splitting.value = true
+  splitError.value = ''
+  try {
+    const children = await store.splitCard(splitTarget.value.id, splitParts.value)
+    splitTarget.value = null
+    app.showSuccess(t('rewardCards.splitSuccess', { count: children.length || splitParts.value }))
+  } catch (err) {
+    splitError.value = extractApiErrorMessage(err, t('rewardCards.splitError'))
+  } finally {
+    splitting.value = false
+  }
+}
+
+// --- Ledger Drawer ---
 const drawer = ref<HTMLDialogElement>()
 const ledgerCard = ref<ModelTokenCard | null>(null)
 const entries = ref<ModelTokenCardLedger[]>([])

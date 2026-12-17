@@ -26,7 +26,7 @@
             </h3>
             <span class="pill inline-flex shrink-0 items-center gap-1 rounded-full border">
               <Icon v-if="status === 'active'" name="bolt" size="xs" />
-              {{ status === 'active' ? t('rewardCards.first') : t(cardStatusLabels[status]) }}
+              {{ status === 'active' ? t('rewardCards.first') : t(cardStatusLabelKey(status)) }}
             </span>
           </div>
           <div class="flex gap-[1.5cqw]" :title="models.join(' · ')">
@@ -64,7 +64,7 @@
           </footer>
         </div>
         <span v-if="archived" aria-hidden="true" class="stamp absolute">
-          {{ t(cardStatusLabels[status]) }}
+          {{ t(cardStatusLabelKey(status)) }}
         </span>
       </div>
     </article>
@@ -76,7 +76,7 @@ import { useI18n } from 'vue-i18n'
 import { computed, ref } from 'vue'
 import { useMouseInElement, usePreferredReducedMotion } from '@vueuse/core'
 import type { ModelTokenCard } from '@/api/rewardCards'
-import { cardBalance, cardStatus, cardStatusLabels, useCardClock } from '@/stores/rewardCards'
+import { cardBalance, cardStatus, cardStatusLabelKey, useCardClock } from '@/stores/rewardCards'
 import ModelIcon from '@/components/common/ModelIcon.vue'
 import Icon from '@/components/icons/Icon.vue'
 import ETokenGuide from './ETokenGuide.vue'
@@ -99,7 +99,7 @@ const numberSize = computed(() => {
   return digits > 15 ? '4.1cqw' : digits > 10 ? '6cqw' : '8.6cqw'
 })
 const status = computed(() => cardStatus(props.card, now.value))
-const archived = computed(() => status.value !== 'active' && status.value !== 'pending_claim')
+const archived = computed(() => status.value !== 'active' && status.value !== 'pending_claim' && status.value !== 'sealed' && status.value !== 'listed')
 const low = computed(() => status.value === 'active' && balance.value.percent < 15)
 const expiry = computed(() => {
   if (!props.card.expires_at) return t('rewardCards.noExpiry')

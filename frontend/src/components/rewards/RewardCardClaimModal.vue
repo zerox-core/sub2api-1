@@ -29,6 +29,9 @@
       <p v-if="card.expires_at" class="mt-1 text-xs text-gray-500 dark:text-dark-400">
         {{ t('rewardCards.expiry', { date: formatDateTime(card.expires_at) }) }}
       </p>
+      <p v-if="claimed" class="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-left text-xs text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200">
+        {{ t('rewardCards.claimedSealedHint') }}
+      </p>
       <ETokenGuide mode="compact" class="mt-3 text-left" />
       <p v-if="error" class="mt-3 text-sm text-red-600 dark:text-red-400" role="alert">{{ error }}</p>
       <label v-if="!claimed && motion !== 'reduce'" class="mt-4 inline-flex items-center gap-2 text-xs text-gray-500 dark:text-dark-400">

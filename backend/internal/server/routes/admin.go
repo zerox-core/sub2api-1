@@ -51,6 +51,8 @@ func RegisterAdminRoutes(
 
 		cards := admin.Group("/reward-cards")
 		cards.GET("", h.Admin.RewardCard.List)
+		cards.GET("/summary", h.Admin.RewardCard.Summary)
+		cards.GET("/:id/ledger", h.Admin.RewardCard.Ledger)
 		cards.GET("/picker-users", h.Admin.RewardCard.PickerUsers)
 		cards.GET("/picker-models", h.Admin.RewardCard.PickerModels)
 		cards.POST("", h.Admin.RewardCard.Grant)

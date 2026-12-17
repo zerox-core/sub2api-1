@@ -122,6 +122,8 @@ func RegisterUserRoutes(
 		cards := authenticated.Group("/reward-cards")
 		cards.GET("", h.RewardCard.List)
 		cards.POST("/:id/claim", h.RewardCard.Claim)
+		cards.POST("/:id/activate", h.RewardCard.Activate)
+		cards.POST("/:id/split", h.RewardCard.Split)
 		cards.GET("/:id/ledgers", h.RewardCard.Ledgers)
 
 		registerPortalEcosystemRoutes(authenticated, h)

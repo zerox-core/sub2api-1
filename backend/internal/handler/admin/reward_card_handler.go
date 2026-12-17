@@ -18,26 +18,83 @@ func NewRewardCardHandler(cards *service.RewardCardService) *RewardCardHandler {
 	return &RewardCardHandler{cards: cards}
 }
 
-func (h *RewardCardHandler) List(c *gin.Context) {
-	var userID int64
+func parseAdminRewardCardFilter(c *gin.Context) (service.AdminRewardCardFilter, bool) {
+	var filter service.AdminRewardCardFilter
 	if raw := strings.TrimSpace(c.Query("user_id")); raw != "" {
 		id, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || id <= 0 {
 			response.BadRequest(c, "Invalid user ID")
-			return
+			return filter, false
 		}
-		userID = id
+		filter.UserID = id
+	}
+	filter.Status = strings.TrimSpace(c.Query("status"))
+	filter.SKUCode = strings.TrimSpace(c.Query("sku_code"))
+	filter.Search = strings.TrimSpace(c.Query("search"))
+	ex := strings.ToLower(strings.TrimSpace(c.Query("exclude_seed_bots")))
+	filter.ExcludeSeedBots = ex == "1" || ex == "true" || ex == "yes"
+	return filter, true
+}
+
+func (h *RewardCardHandler) List(c *gin.Context) {
+	filter, ok := parseAdminRewardCardFilter(c)
+	if !ok {
+		return
 	}
 	page, size := response.ParsePagination(c)
 	if page-1 > math.MaxInt/size {
 		response.BadRequest(c, "Invalid page")
 		return
 	}
-	items, total, err := h.cards.ListAdmin(c.Request.Context(), userID, strings.TrimSpace(c.Query("status")), size, (page-1)*size)
+	filter.Limit = size
+	filter.Offset = (page - 1) * size
+	items, total, err := h.cards.ListAdminDetailed(c.Request.Context(), filter)
 	if response.ErrorFrom(c, err) {
 		return
 	}
 	response.Success(c, gin.H{"items": items, "total": total})
+}
+
+func (h *RewardCardHandler) Summary(c *gin.Context) {
+	filter, ok := parseAdminRewardCardFilter(c)
+	if !ok {
+		return
+	}
+	summary, err := h.cards.GetAdminSummary(c.Request.Context(), filter)
+	if response.ErrorFrom(c, err) {
+		return
+	}
+	response.Success(c, summary)
+}
+
+func (h *RewardCardHandler) Ledger(c *gin.Context) {
+	id, ok := parsePositiveIDParam(c, "id")
+	if !ok {
+		return
+	}
+	limit := 50
+	if raw := strings.TrimSpace(c.Query("limit")); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n <= 0 {
+			response.BadRequest(c, "Invalid limit")
+			return
+		}
+		limit = n
+	}
+	offset := 0
+	if raw := strings.TrimSpace(c.Query("offset")); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 {
+			response.BadRequest(c, "Invalid offset")
+			return
+		}
+		offset = n
+	}
+	detail, err := h.cards.GetAdminCardLedgerDetail(c.Request.Context(), id, limit, offset)
+	if response.ErrorFrom(c, err) {
+		return
+	}
+	response.Success(c, detail)
 }
 
 type grantRewardCardRequest struct {
@@ -50,6 +107,7 @@ type grantRewardCardRequest struct {
 	TotalTokens   int64      `json:"total_tokens"`
 	Priority      int        `json:"priority"`
 	RequireClaim  bool       `json:"require_claim"`
+	InitialStatus string     `json:"initial_status"`
 	ExpiresAt     *time.Time `json:"expires_at"`
 	NotifyInApp   bool       `json:"notify_in_app"`
 	EmailPolicy   string     `json:"email_policy"`
@@ -66,10 +124,19 @@ func (h *RewardCardHandler) Grant(c *gin.Context) {
 		response.BadRequest(c, "Invalid reward card request")
 		return
 	}
-	card, err := h.cards.Grant(c.Request.Context(), &service.ModelTokenCard{
+	inputCard := &service.ModelTokenCard{
 		UserID: req.UserID, Title: req.Title, DisplayLabel: req.DisplayLabel, Theme: req.Theme, ModelPatterns: req.ModelPatterns, Platforms: req.Platforms,
 		Priority: req.Priority, ExpiresAt: req.ExpiresAt, CreatedBy: &subject.UserID,
-	}, req.TotalTokens, req.RequireClaim, req.NotifyInApp, req.EmailPolicy)
+	}
+	var (
+		card *service.ModelTokenCard
+		err  error
+	)
+	if st := strings.TrimSpace(req.InitialStatus); st != "" {
+		card, err = h.cards.GrantWithStatus(c.Request.Context(), inputCard, req.TotalTokens, st, req.NotifyInApp, req.EmailPolicy)
+	} else {
+		card, err = h.cards.Grant(c.Request.Context(), inputCard, req.TotalTokens, req.RequireClaim, req.NotifyInApp, req.EmailPolicy)
+	}
 	if response.ErrorFrom(c, err) {
 		return
 	}

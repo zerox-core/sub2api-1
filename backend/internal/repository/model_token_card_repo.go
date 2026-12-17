@@ -32,7 +32,7 @@ func NewModelTokenCardRepository(db *sql.DB) service.ModelTokenCardRepository {
 // Reflect expiry on reads even when no background job has touched the card.
 // A fully reserved card is still active until its units are actually spent.
 const modelTokenCardStatus = `CASE
-	WHEN status IN ('active', 'pending_claim') AND expires_at <= NOW() THEN 'expired'
+	WHEN status IN ('active', 'pending_claim', 'sealed') AND expires_at <= NOW() THEN 'expired'
 	WHEN status = 'active' AND used_units >= total_units THEN 'exhausted'
 	ELSE status END`
 
@@ -168,9 +168,12 @@ func (r *modelTokenCardRepository) ListAdmin(ctx context.Context, userID int64, 
 }
 
 func (r *modelTokenCardRepository) ClaimCard(ctx context.Context, cardID, userID int64) (*service.ModelTokenCard, error) {
+	// Decouple claim from activation: claiming moves the card into 'sealed'
+	// (unactivated / tradable / splittable) so receiving a gift never causes
+	// accidental API consumption before the user manually activates it.
 	card, err := scanModelTokenCard(r.db.QueryRowContext(ctx, `
 		UPDATE user_model_token_cards
-		SET status = 'active', claimed_at = NOW(), starts_at = COALESCE(starts_at, NOW()), updated_at = NOW()
+		SET status = 'sealed', claimed_at = NOW(), updated_at = NOW()
 		WHERE id = $1 AND user_id = $2 AND status = 'pending_claim' AND revoked_at IS NULL
 			AND (expires_at IS NULL OR expires_at > NOW())
 		RETURNING `+modelTokenCardColumns, cardID, userID))

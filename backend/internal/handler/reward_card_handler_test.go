@@ -116,13 +116,24 @@ func TestRewardCardGrantTransaction(t *testing.T) {
 	}
 }
 
+func adminRewardCardRows(status string) *sqlmock.Rows {
+	now := time.Now()
+	return sqlmock.NewRows(strings.Fields("id user_id title display_label card_code theme source op model_patterns platforms total_units used_units reserved_units priority status version starts_at expires_at claimed_at revoked_at created_by created_at updated_at sku_code username user_email user_notes is_seed_bot ledger_count")).
+		AddRow(42, 7, "Gift", "OpenAI", "RC-2612-K8M4P2", "cyber-cyan", "admin_grant", "", `["gpt-*"]`, `["openai"]`, 1230, 0, 0, 2, status, 1, nil, nil, nil, nil, 99, now, now, "", "alice", "alice@example.com", "", false, 0)
+}
+
 func TestRewardCardHTTPContracts(t *testing.T) {
 	router, mock := rewardRouter(t)
 	mock.ExpectQuery("FROM user_model_token_cards WHERE user_id").WithArgs(7).WillReturnRows(rewardCardRows("pending_claim"))
 	data := rewardRequest(t, router, "GET", "/reward-cards?user_id=8", "", 200)
 	require.Equal(t, "42", data.Get("cards.0.id").Raw)
-	mock.ExpectQuery("UPDATE user_model_token_cards .*AND user_id").WithArgs(42, 7).WillReturnRows(rewardCardRows("active"))
+	// Claim now transitions pending_claim -> sealed (unactivated / tradable)
+	mock.ExpectQuery("UPDATE user_model_token_cards .*SET status = 'sealed'.*AND user_id").WithArgs(42, 7).WillReturnRows(rewardCardRows("sealed"))
 	data = rewardRequest(t, router, "POST", "/reward-cards/42/claim", "", 200)
+	require.Equal(t, "sealed", data.Get("card.status").String())
+	// Manual activate transitions sealed -> active
+	mock.ExpectQuery("UPDATE user_model_token_cards .*SET status = 'active'.*status = 'sealed'").WithArgs(42, 7).WillReturnRows(rewardCardRows("active"))
+	data = rewardRequest(t, router, "POST", "/reward-cards/42/activate", "", 200)
 	require.Equal(t, "active", data.Get("card.status").String())
 	mock.ExpectQuery("FROM user_model_token_card_ledgers WHERE card_id .*AND user_id").WithArgs(42, 7, 20, 40).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}))
@@ -130,9 +141,9 @@ func TestRewardCardHTTPContracts(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(31))
 	data = rewardRequest(t, router, "GET", "/reward-cards/42/ledgers?offset=40", "", 200)
 	require.JSONEq(t, `{"ledgers":[],"total":31}`, data.Raw)
-	mock.ExpectQuery("SELECT COUNT.*FROM user_model_token_cards").WithArgs(7, "active").
+	mock.ExpectQuery("SELECT COUNT.*FROM user_model_token_cards c").WithArgs(int64(7), "active", "", "", "", false).
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(21))
-	mock.ExpectQuery("FROM user_model_token_cards WHERE").WithArgs(7, "active", 20, 20).WillReturnRows(rewardCardRows("active"))
+	mock.ExpectQuery("FROM user_model_token_cards c").WithArgs(int64(7), "active", "", "", "", false, 20, 20).WillReturnRows(adminRewardCardRows("active"))
 	data = rewardRequest(t, router, "GET", "/admin/reward-cards?user_id=7&status=active&page=2&page_size=20", "", 200)
 	require.Equal(t, "42", data.Get("items.0.id").Raw)
 	require.Equal(t, "21", data.Get("total").Raw)

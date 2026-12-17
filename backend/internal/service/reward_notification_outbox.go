@@ -58,6 +58,102 @@ type RewardCardPickerModel struct {
 	LastUsedAt     *time.Time `json:"last_used_at,omitempty"`
 }
 
+// AdminRewardCardFilter filters admin reward card listings and summaries.
+type AdminRewardCardFilter struct {
+	UserID          int64
+	Status          string
+	SKUCode         string
+	Search          string
+	ExcludeSeedBots bool
+	Limit           int
+	Offset          int
+}
+
+// AdminRewardCardItem extends ModelTokenCard with owner & SKU metadata for admin analytics.
+type AdminRewardCardItem struct {
+	ModelTokenCard
+	SKUCode     string `json:"sku_code,omitempty"`
+	Username    string `json:"username,omitempty"`
+	UserEmail   string `json:"user_email,omitempty"`
+	UserNotes   string `json:"user_notes,omitempty"`
+	IsSeedBot   bool   `json:"is_seed_bot"`
+	LedgerCount int64  `json:"ledger_count"`
+}
+
+// AdminRewardCardSKUSummary aggregates cards by SKU / model label.
+type AdminRewardCardSKUSummary struct {
+	SKUCode        string `json:"sku_code"`
+	DisplayLabel   string `json:"display_label"`
+	TotalCards     int64  `json:"total_cards"`
+	SealedCards    int64  `json:"sealed_cards"`
+	ListedCards    int64  `json:"listed_cards"`
+	ActiveCards    int64  `json:"active_cards"`
+	PendingCards   int64  `json:"pending_claim_cards"`
+	ExhaustedCards int64  `json:"exhausted_cards"`
+	TotalUnits     int64  `json:"total_units"`
+	UsedUnits      int64  `json:"used_units"`
+	RemainingUnits int64  `json:"remaining_units"`
+}
+
+// AdminRewardCardUserSummary aggregates distributed cards per user.
+type AdminRewardCardUserSummary struct {
+	UserID         int64      `json:"user_id"`
+	Username       string     `json:"username"`
+	UserEmail      string     `json:"user_email"`
+	UserNotes      string     `json:"user_notes"`
+	IsSeedBot      bool       `json:"is_seed_bot"`
+	TotalCards     int64      `json:"total_cards"`
+	SealedCards    int64      `json:"sealed_cards"`
+	ListedCards    int64      `json:"listed_cards"`
+	ActiveCards    int64      `json:"active_cards"`
+	PendingCards   int64      `json:"pending_claim_cards"`
+	ExhaustedCards int64      `json:"exhausted_cards"`
+	TotalUnits     int64      `json:"total_units"`
+	UsedUnits      int64      `json:"used_units"`
+	RemainingUnits int64      `json:"remaining_units"`
+	LastGrantedAt  *time.Time `json:"last_granted_at,omitempty"`
+}
+
+// AdminRewardCardSummary provides top-level KPIs and grouped breakdowns for the admin panel.
+type AdminRewardCardSummary struct {
+	TotalCards         int64                        `json:"total_cards"`
+	SealedCards        int64                        `json:"sealed_cards"`
+	ListedCards        int64                        `json:"listed_cards"`
+	ActiveCards        int64                        `json:"active_cards"`
+	PendingClaimCards  int64                        `json:"pending_claim_cards"`
+	ExhaustedCards     int64                        `json:"exhausted_cards"`
+	ExpiredCards       int64                        `json:"expired_cards"`
+	RevokedCards       int64                        `json:"revoked_cards"`
+	TotalUnits         int64                        `json:"total_units"`
+	UsedUnits          int64                        `json:"used_units"`
+	ReservedUnits      int64                        `json:"reserved_units"`
+	RemainingUnits     int64                        `json:"remaining_units"`
+	TotalLedgerEntries int64                        `json:"total_ledger_entries"`
+	BySKU              []AdminRewardCardSKUSummary  `json:"by_sku"`
+	ByUser             []AdminRewardCardUserSummary `json:"by_user"`
+}
+
+// AdminRewardCardEvent represents a lifecycle or circulation event for a card.
+type AdminRewardCardEvent struct {
+	Kind       string    `json:"kind"`
+	Status     string    `json:"status,omitempty"`
+	Summary    string    `json:"summary"`
+	ActorID    int64     `json:"actor_id,omitempty"`
+	ActorName  string    `json:"actor_name,omitempty"`
+	PeerID     int64     `json:"peer_id,omitempty"`
+	PeerName   string    `json:"peer_name,omitempty"`
+	PriceCents int64     `json:"price_cents,omitempty"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
+// AdminRewardCardLedgerDetail returns a card's metadata, real deduction ledger, and circulation timeline.
+type AdminRewardCardLedgerDetail struct {
+	Card         *AdminRewardCardItem    `json:"card"`
+	Ledgers      []*ModelTokenCardLedger `json:"ledgers"`
+	TotalLedgers int64                   `json:"total_ledgers"`
+	Events       []AdminRewardCardEvent  `json:"events"`
+}
+
 // RewardCardRepository extends the billing repository with operations used by the panel.
 type RewardCardRepository interface {
 	ModelTokenCardRepository
@@ -65,6 +161,11 @@ type RewardCardRepository interface {
 	CountCardLedgers(ctx context.Context, cardID, userID int64) (int64, error)
 	ListPickerUsers(ctx context.Context, search, sortBy, order string, limit, offset int) ([]RewardCardPickerUser, int64, error)
 	ListPickerModels(ctx context.Context, search string, limit int) ([]RewardCardPickerModel, error)
+	ActivateCard(ctx context.Context, cardID, userID int64) (*ModelTokenCard, error)
+	SplitCard(ctx context.Context, cardID, userID int64, parts int) ([]*ModelTokenCard, error)
+	ListAdminDetailed(ctx context.Context, filter AdminRewardCardFilter) ([]AdminRewardCardItem, int64, error)
+	GetAdminSummary(ctx context.Context, filter AdminRewardCardFilter) (*AdminRewardCardSummary, error)
+	GetAdminCardLedgerDetail(ctx context.Context, cardID int64, limit, offset int) (*AdminRewardCardLedgerDetail, error)
 }
 
 type RewardCardService struct {
@@ -77,6 +178,14 @@ func NewRewardCardService(repo RewardCardRepository) *RewardCardService {
 }
 
 func (s *RewardCardService) Grant(ctx context.Context, card *ModelTokenCard, tokens int64, requireClaim, notifyInApp bool, policy string) (*ModelTokenCard, error) {
+	status := ModelTokenCardStatusActive
+	if requireClaim {
+		status = ModelTokenCardStatusPendingClaim
+	}
+	return s.GrantWithStatus(ctx, card, tokens, status, notifyInApp, policy)
+}
+
+func (s *RewardCardService) GrantWithStatus(ctx context.Context, card *ModelTokenCard, tokens int64, initialStatus string, notifyInApp bool, policy string) (*ModelTokenCard, error) {
 	if card == nil || tokens <= 0 || tokens > math.MaxInt64/RewardUnitsPerToken || card.Priority < math.MinInt32 || card.Priority > math.MaxInt32 || strings.TrimSpace(card.Title) == "" {
 		return nil, ErrModelTokenCardInvalid
 	}
@@ -85,17 +194,81 @@ func (s *RewardCardService) Grant(ctx context.Context, card *ModelTokenCard, tok
 	default:
 		return nil, ErrModelTokenCardInvalid
 	}
+	switch initialStatus {
+	case ModelTokenCardStatusPendingClaim, ModelTokenCardStatusSealed, ModelTokenCardStatusActive:
+	default:
+		return nil, ErrModelTokenCardInvalidStatus
+	}
 	input := *card
 	input.TotalUnits = tokens * RewardUnitsPerToken
-	input.Status = ModelTokenCardStatusActive
-	if requireClaim {
-		input.Status = ModelTokenCardStatusPendingClaim
-	}
+	input.Status = initialStatus
 	prepared, err := prepareModelTokenCard(&input, time.Now())
 	if err != nil {
 		return nil, err
 	}
 	return s.rewards.GrantWithNotifications(ctx, prepared, notifyInApp, policy)
+}
+
+func (s *RewardCardService) ActivateCard(ctx context.Context, cardID, userID int64) (*ModelTokenCard, error) {
+	if cardID <= 0 || userID <= 0 {
+		return nil, ErrModelTokenCardInvalid
+	}
+	return s.rewards.ActivateCard(ctx, cardID, userID)
+}
+
+func (s *RewardCardService) SplitCard(ctx context.Context, cardID, userID int64, parts int) ([]*ModelTokenCard, error) {
+	if cardID <= 0 || userID <= 0 || parts < 2 || parts > 10 {
+		return nil, ErrModelTokenCardInvalid
+	}
+	return s.rewards.SplitCard(ctx, cardID, userID, parts)
+}
+
+func validateAdminRewardCardFilter(filter *AdminRewardCardFilter) error {
+	if filter.UserID < 0 || filter.Offset < 0 {
+		return ErrModelTokenCardInvalid
+	}
+	filter.Status = strings.TrimSpace(filter.Status)
+	switch filter.Status {
+	case "", ModelTokenCardStatusPendingClaim, ModelTokenCardStatusSealed, ModelTokenCardStatusListed, ModelTokenCardStatusActive, ModelTokenCardStatusExhausted, ModelTokenCardStatusExpired, ModelTokenCardStatusRevoked:
+	default:
+		return ErrModelTokenCardInvalidStatus
+	}
+	filter.SKUCode = strings.TrimSpace(filter.SKUCode)
+	filter.Search = strings.TrimSpace(filter.Search)
+	return nil
+}
+
+func (s *RewardCardService) ListAdminDetailed(ctx context.Context, filter AdminRewardCardFilter) ([]AdminRewardCardItem, int64, error) {
+	if err := validateAdminRewardCardFilter(&filter); err != nil {
+		return nil, 0, err
+	}
+	if filter.Limit <= 0 {
+		filter.Limit = 20
+	}
+	if filter.Limit > 100 {
+		filter.Limit = 100
+	}
+	return s.rewards.ListAdminDetailed(ctx, filter)
+}
+
+func (s *RewardCardService) GetAdminSummary(ctx context.Context, filter AdminRewardCardFilter) (*AdminRewardCardSummary, error) {
+	if err := validateAdminRewardCardFilter(&filter); err != nil {
+		return nil, err
+	}
+	return s.rewards.GetAdminSummary(ctx, filter)
+}
+
+func (s *RewardCardService) GetAdminCardLedgerDetail(ctx context.Context, cardID int64, limit, offset int) (*AdminRewardCardLedgerDetail, error) {
+	if cardID <= 0 || offset < 0 {
+		return nil, ErrModelTokenCardInvalid
+	}
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	return s.rewards.GetAdminCardLedgerDetail(ctx, cardID, limit, offset)
 }
 
 func (s *RewardCardService) Ledgers(ctx context.Context, cardID, userID int64, limit, offset int) ([]*ModelTokenCardLedger, int64, error) {

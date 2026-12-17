@@ -1,7 +1,7 @@
 import { apiClient } from './client'
 
 export type RewardCardTheme = 'obsidian-gold' | 'holo-prism' | 'cyber-cyan'
-export type RewardCardStatus = 'pending_claim' | 'active' | 'exhausted' | 'expired' | 'revoked'
+export type RewardCardStatus = 'pending_claim' | 'sealed' | 'listed' | 'active' | 'exhausted' | 'expired' | 'revoked'
 export type EmailPolicy = 'login_email' | 'notify_emails' | 'both' | 'none'
 
 export interface ModelTokenCard {
@@ -10,6 +10,7 @@ export interface ModelTokenCard {
   title: string
   display_label?: string
   card_code?: string
+  sku_code?: string
   theme: RewardCardTheme
   source?: string
   grant_operation_id?: string
@@ -28,6 +29,84 @@ export interface ModelTokenCard {
   created_by?: number
   created_at?: string
   updated_at?: string
+}
+
+export interface AdminRewardCardItem extends ModelTokenCard {
+  sku_code?: string
+  username?: string
+  user_email?: string
+  user_notes?: string
+  is_seed_bot: boolean
+  ledger_count: number
+}
+
+export interface AdminRewardCardSKUSummary {
+  sku_code: string
+  display_label: string
+  total_cards: number
+  sealed_cards: number
+  listed_cards: number
+  active_cards: number
+  pending_claim_cards: number
+  exhausted_cards: number
+  total_units: number
+  used_units: number
+  remaining_units: number
+}
+
+export interface AdminRewardCardUserSummary {
+  user_id: number
+  username: string
+  user_email: string
+  user_notes: string
+  is_seed_bot: boolean
+  total_cards: number
+  sealed_cards: number
+  listed_cards: number
+  active_cards: number
+  pending_claim_cards: number
+  exhausted_cards: number
+  total_units: number
+  used_units: number
+  remaining_units: number
+  last_granted_at?: string | null
+}
+
+export interface AdminRewardCardSummary {
+  total_cards: number
+  sealed_cards: number
+  listed_cards: number
+  active_cards: number
+  pending_claim_cards: number
+  exhausted_cards: number
+  expired_cards: number
+  revoked_cards: number
+  total_units: number
+  used_units: number
+  reserved_units: number
+  remaining_units: number
+  total_ledger_entries: number
+  by_sku: AdminRewardCardSKUSummary[]
+  by_user: AdminRewardCardUserSummary[]
+}
+
+export interface AdminRewardCardEvent {
+  kind: 'grant' | 'claim' | 'listing' | 'trade' | 'transfer' | 'revoke' | string
+  status?: string
+  summary: string
+  actor_id?: number
+  actor_name?: string
+  peer_id?: number
+  peer_name?: string
+  price_cents?: number
+  created_at: string
+}
+
+export interface AdminRewardCardLedgerDetail {
+  card: AdminRewardCardItem
+  ledgers: ModelTokenCardLedger[]
+  total_ledgers: number
+  events: AdminRewardCardEvent[]
 }
 
 export interface ModelTokenCardLedger {
@@ -57,6 +136,7 @@ export interface GrantRewardCardRequest {
   total_tokens: number
   priority: number
   require_claim: boolean
+  initial_status?: 'pending_claim' | 'sealed' | 'active'
   expires_at: string | null
   notify_in_app: boolean
   email_policy: EmailPolicy
@@ -65,6 +145,9 @@ export interface GrantRewardCardRequest {
 export interface AdminRewardCardQuery {
   user_id?: number
   status?: RewardCardStatus
+  sku_code?: string
+  search?: string
+  exclude_seed_bots?: boolean
   page?: number
   page_size?: number
 }
@@ -112,6 +195,16 @@ export async function claim(id: number) {
   return data
 }
 
+export async function activate(id: number) {
+  const { data } = await apiClient.post<{ card: ModelTokenCard }>(`/reward-cards/${id}/activate`)
+  return data
+}
+
+export async function split(id: number, parts: number) {
+  const { data } = await apiClient.post<{ cards: ModelTokenCard[] }>(`/reward-cards/${id}/split`, { parts })
+  return data
+}
+
 export async function ledgers(id: number, limit = 20, offset = 0) {
   const { data } = await apiClient.get<{ ledgers: ModelTokenCardLedger[]; total: number }>(
     `/reward-cards/${id}/ledgers`,
@@ -121,10 +214,24 @@ export async function ledgers(id: number, limit = 20, offset = 0) {
 }
 
 export async function adminList(query: AdminRewardCardQuery = {}) {
-  const { data } = await apiClient.get<{ items: ModelTokenCard[]; total: number }>(
+  const { data } = await apiClient.get<{ items: AdminRewardCardItem[]; total: number }>(
     '/admin/reward-cards',
     { params: { page: 1, page_size: 20, ...query } }
   )
+  return data
+}
+
+export async function adminSummary(query: Omit<AdminRewardCardQuery, 'page' | 'page_size'> = {}) {
+  const { data } = await apiClient.get<AdminRewardCardSummary>('/admin/reward-cards/summary', {
+    params: query
+  })
+  return data
+}
+
+export async function adminLedger(id: number, limit = 50, offset = 0) {
+  const { data } = await apiClient.get<AdminRewardCardLedgerDetail>(`/admin/reward-cards/${id}/ledger`, {
+    params: { limit, offset }
+  })
   return data
 }
 
@@ -157,8 +264,12 @@ export async function pickerModels(search = '', limit = 200) {
 export const rewardCardsAPI = {
   list,
   claim,
+  activate,
+  split,
   ledgers,
   adminList,
+  adminSummary,
+  adminLedger,
   grant,
   revoke,
   pickerUsers,

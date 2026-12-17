@@ -43,7 +43,7 @@ func prepareModelTokenCard(input *ModelTokenCard, now time.Time) (*ModelTokenCar
 	if c.Status == "" {
 		c.Status = ModelTokenCardStatusActive
 	}
-	if c.Status != ModelTokenCardStatusActive && c.Status != ModelTokenCardStatusPendingClaim {
+	if c.Status != ModelTokenCardStatusActive && c.Status != ModelTokenCardStatusPendingClaim && c.Status != ModelTokenCardStatusSealed {
 		return nil, ErrModelTokenCardInvalidStatus
 	}
 	if utf8.RuneCountInString(c.Title) > 160 || utf8.RuneCountInString(c.DisplayLabel) > 80 ||
@@ -109,7 +109,7 @@ func (s *ModelTokenCardService) ListByUser(ctx context.Context, userID int64) ([
 
 func (s *ModelTokenCardService) ListAdmin(ctx context.Context, userID int64, status string, limit, offset int) ([]*ModelTokenCard, int64, error) {
 	switch status {
-	case "", ModelTokenCardStatusPendingClaim, ModelTokenCardStatusActive, ModelTokenCardStatusExhausted, ModelTokenCardStatusExpired, ModelTokenCardStatusRevoked:
+	case "", ModelTokenCardStatusPendingClaim, ModelTokenCardStatusSealed, ModelTokenCardStatusListed, ModelTokenCardStatusActive, ModelTokenCardStatusExhausted, ModelTokenCardStatusExpired, ModelTokenCardStatusRevoked:
 	default:
 		return nil, 0, ErrModelTokenCardInvalidStatus
 	}

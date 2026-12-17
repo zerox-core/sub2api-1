@@ -6,6 +6,8 @@ import rewardCardsAPI, { type ModelTokenCard, type RewardCardStatus } from '@/ap
 import { extractApiErrorMessage } from '@/utils/apiError'
 
 export const cardStatusLabels: Record<RewardCardStatus, string> = {
+  sealed: 'rewardCards.status.sealed',
+  listed: 'rewardCards.status.listed',
   active: 'rewardCards.status.active',
   pending_claim: 'rewardCards.status.pending_claim',
   exhausted: 'rewardCards.status.exhausted',
@@ -13,10 +15,14 @@ export const cardStatusLabels: Record<RewardCardStatus, string> = {
   revoked: 'rewardCards.status.revoked'
 }
 
+export function cardStatusLabelKey(status: string): string {
+  return (cardStatusLabels as Record<string, string>)[status] ?? 'rewardCards.status.sealed'
+}
+
 export const useCardClock = createSharedComposable(() => useTimestamp({ interval: 1000 }))
 
 export function cardStatus(card: ModelTokenCard, now: number): RewardCardStatus {
-  if (card.status === 'active' || card.status === 'pending_claim') {
+  if (card.status === 'active' || card.status === 'pending_claim' || card.status === 'sealed') {
     if (card.expires_at && Date.parse(card.expires_at) <= now) return 'expired'
   }
   return card.status
@@ -42,11 +48,13 @@ export const useRewardCardsStore = defineStore('rewardCards', () => {
   const loading = ref(false)
   const error = ref('')
   const now = useCardClock()
+  const sealedCards = computed(() => cards.value.filter(c => cardStatus(c, now.value) === 'sealed'))
+  const listedCards = computed(() => cards.value.filter(c => cardStatus(c, now.value) === 'listed'))
   const activeCards = computed(() => cards.value.filter(c => cardStatus(c, now.value) === 'active'))
   const pendingCards = computed(() => cards.value.filter(c => cardStatus(c, now.value) === 'pending_claim'))
   const historyCards = computed(() => cards.value.filter(c => {
     const status = cardStatus(c, now.value)
-    return status !== 'active' && status !== 'pending_claim'
+    return status !== 'active' && status !== 'pending_claim' && status !== 'sealed' && status !== 'listed'
   }))
 
   let session = 0
@@ -86,6 +94,20 @@ export const useRewardCardsStore = defineStore('rewardCards', () => {
     return result
   }
 
+  async function activateCard(id: number) {
+    const { card } = await rewardCardsAPI.activate(id)
+    const index = cards.value.findIndex(c => c.id === id)
+    if (index < 0) cards.value.unshift(card)
+    else cards.value[index] = card
+    return card
+  }
+
+  async function splitCard(id: number, parts: number) {
+    const { cards: children } = await rewardCardsAPI.split(id, parts)
+    await fetchCards()
+    return children ?? []
+  }
+
   function reset() {
     session++
     request++
@@ -96,5 +118,20 @@ export const useRewardCardsStore = defineStore('rewardCards', () => {
     loading.value = false
   }
 
-  return { claimTarget, cards, activeCards, pendingCards, historyCards, loading, error, fetchCards, claimCard, reset }
+  return {
+    claimTarget,
+    cards,
+    sealedCards,
+    listedCards,
+    activeCards,
+    pendingCards,
+    historyCards,
+    loading,
+    error,
+    fetchCards,
+    claimCard,
+    activateCard,
+    splitCard,
+    reset
+  }
 })
