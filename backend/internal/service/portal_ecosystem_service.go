@@ -172,6 +172,7 @@ type MarketSKU struct {
 	Code          string  `json:"sku_code"`
 	Title         string  `json:"title"`
 	DisplayLabel  string  `json:"display_label"`
+	Theme         string  `json:"theme,omitempty"`
 	TotalUnits    int64   `json:"total_units"`
 	SealedCardIDs []int64 `json:"sealed_card_ids"`
 }

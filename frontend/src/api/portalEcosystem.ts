@@ -36,6 +36,7 @@ export interface MarketSKU {
   sku_code: string
   title: string
   display_label: string
+  theme?: string
   total_units: number
   sealed_card_ids: number[]
 }
@@ -53,6 +54,13 @@ export interface MarketListing {
   matched_at?: string
   created_at: string
   updated_at: string
+  title?: string
+  display_label?: string
+  card_code?: string
+  theme?: string
+  total_units?: number
+  used_units?: number
+  expires_at?: string | null
 }
 
 export interface MarketBuyOrder {

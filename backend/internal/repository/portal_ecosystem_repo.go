@@ -290,9 +290,13 @@ func (r *portalEcosystemRepository) GetOrderbook(ctx context.Context, skuCode st
 	asks := make([]service.MarketListing, 0)
 	askRows, err := r.db.QueryContext(ctx, `
 		SELECT l.id, l.card_id, l.seller_id, COALESCE(u.username, u.email, ''), l.sku_code,
-		       l.price_cents, l.status, l.version, l.created_at, l.updated_at
+		       l.price_cents, l.status, l.version, l.created_at, l.updated_at,
+		       COALESCE(c.title, ''), COALESCE(c.display_label, ''), COALESCE(c.card_code, ''),
+		       COALESCE(c.theme, 'obsidian-gold'), COALESCE(c.total_units, 0), COALESCE(c.used_units, 0),
+		       c.expires_at
 		FROM market_listings l
 		LEFT JOIN users u ON u.id = l.seller_id
+		LEFT JOIN user_model_token_cards c ON c.id = l.card_id
 		WHERE l.sku_code = $1 AND l.status = 'active'
 		ORDER BY l.price_cents ASC, l.created_at ASC
 		LIMIT 40`, skuCode)
@@ -302,7 +306,8 @@ func (r *portalEcosystemRepository) GetOrderbook(ctx context.Context, skuCode st
 	for askRows.Next() {
 		var a service.MarketListing
 		if err := askRows.Scan(&a.ID, &a.CardID, &a.SellerID, &a.SellerName, &a.SKUCode,
-			&a.PriceCents, &a.Status, &a.Version, &a.CreatedAt, &a.UpdatedAt); err != nil {
+			&a.PriceCents, &a.Status, &a.Version, &a.CreatedAt, &a.UpdatedAt,
+			&a.Title, &a.DisplayLabel, &a.CardCode, &a.Theme, &a.TotalUnits, &a.UsedUnits, &a.ExpiresAt); err != nil {
 			_ = askRows.Close()
 			return nil, err
 		}
@@ -375,7 +380,7 @@ func (r *portalEcosystemRepository) ListMarketSKUs(ctx context.Context, userID i
 	// Only listed cards and the caller's own available inventory supply card metadata.
 	rows, err := r.db.QueryContext(ctx, `
 		WITH visible AS (
-			SELECT sku_code, id, title, display_label, total_units, status
+			SELECT sku_code, id, title, display_label, theme, total_units, status
 			FROM user_model_token_cards
 			WHERE sku_code <> '' AND (status = 'listed' OR
 				(user_id = $1 AND status = 'sealed' AND reserved_units = 0
@@ -386,7 +391,7 @@ func (r *portalEcosystemRepository) ListMarketSKUs(ctx context.Context, userID i
 			UNION SELECT sku_code FROM market_trades
 		)
 		SELECT c.sku_code, COALESCE(NULLIF(m.title, ''), c.sku_code),
-		       COALESCE(m.display_label, ''), COALESCE(m.total_units, 0),
+		       COALESCE(m.display_label, ''), COALESCE(NULLIF(m.theme, ''), 'obsidian-gold'), COALESCE(m.total_units, 0),
 		       ARRAY(SELECT id FROM visible WHERE sku_code = c.sku_code AND status = 'sealed' ORDER BY id)
 		FROM codes c LEFT JOIN LATERAL (
 			SELECT * FROM visible WHERE sku_code = c.sku_code ORDER BY status, id LIMIT 1
@@ -398,7 +403,7 @@ func (r *portalEcosystemRepository) ListMarketSKUs(ctx context.Context, userID i
 	out := make([]service.MarketSKU, 0)
 	for rows.Next() {
 		var sku service.MarketSKU
-		if err := rows.Scan(&sku.Code, &sku.Title, &sku.DisplayLabel, &sku.TotalUnits, pq.Array(&sku.SealedCardIDs)); err != nil {
+		if err := rows.Scan(&sku.Code, &sku.Title, &sku.DisplayLabel, &sku.Theme, &sku.TotalUnits, pq.Array(&sku.SealedCardIDs)); err != nil {
 			return nil, err
 		}
 		out = append(out, sku)

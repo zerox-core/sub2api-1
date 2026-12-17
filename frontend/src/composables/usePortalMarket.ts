@@ -3,9 +3,72 @@ import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAppStore, useAuthStore } from '@/stores'
 import * as api from '@/api/portalEcosystem'
+import type { ModelTokenCard, RewardCardTheme } from '@/api/rewardCards'
 import { cents, money, series as demoSeries, marketTape, usePreviewStore } from '@/mock/store'
 
 export const marketKey: InjectionKey<ReturnType<typeof usePortalMarket>> = Symbol('market')
+
+const VALID_THEMES = new Set<RewardCardTheme>([
+  'obsidian-gold',
+  'holo-prism',
+  'cyber-cyan',
+  'emerald-jade',
+  'crimson-velvet',
+  'royal-sapphire',
+  'rose-titanium',
+  'titanium-silver',
+  'amber-sunset',
+  'aurora-nebula',
+])
+
+const FALLBACK_THEMES_BY_INDEX: RewardCardTheme[] = [
+  'obsidian-gold',
+  'cyber-cyan',
+  'amber-sunset',
+  'holo-prism',
+  'emerald-jade',
+  'royal-sapphire',
+]
+
+export function resolveCardTheme(raw: string | undefined, fallbackIdx = 0): RewardCardTheme {
+  if (raw && VALID_THEMES.has(raw as RewardCardTheme)) return raw as RewardCardTheme
+  return FALLBACK_THEMES_BY_INDEX[fallbackIdx % FALLBACK_THEMES_BY_INDEX.length] ?? 'obsidian-gold'
+}
+
+export function buildMarketHoloCard(input: {
+  id: number
+  skuIndex: number
+  code: string
+  title: string
+  displayLabel: string
+  theme?: string
+  cardCode?: string
+  totalUnits: number
+  usedUnits?: number
+  expiresAt?: string | null
+  createdAt?: string
+}): ModelTokenCard {
+  const total = Math.max(0, input.totalUnits || 0)
+  const used = Math.max(0, Math.min(total, input.usedUnits || 0))
+  return {
+    id: input.id,
+    user_id: 0,
+    title: input.title || input.code,
+    display_label: input.displayLabel || input.code,
+    card_code: input.cardCode || undefined,
+    sku_code: input.code,
+    theme: resolveCardTheme(input.theme, input.skuIndex),
+    model_patterns: [input.displayLabel || input.code],
+    platforms: [],
+    priority: 1,
+    status: 'listed',
+    total_units: total,
+    used_units: used,
+    reserved_units: 0,
+    expires_at: input.expiresAt ?? null,
+    created_at: input.createdAt || new Date().toISOString(),
+  }
+}
 
 export function usePortalMarket() {
   const preview = import.meta.env.VITE_MOCK_API === '1' ? usePreviewStore() : null
@@ -24,9 +87,16 @@ export function usePortalMarket() {
   const bars = ref<Array<Omit<api.CandleBar, 'time'> & { time: number }>>([])
   const revision = ref(0)
   const balance = computed(() => preview ? preview.user.balance : cents(auth.user?.balance ?? 0))
-  const series = computed(() => preview ? demoSeries : inventory.value.map(s => ({
-    code: s.sku_code, name: s.title || s.display_label || s.sku_code,
-    displayLabel: s.display_label, units: s.total_units, floor: 0,
+  const series = computed(() => preview ? demoSeries.map((s, idx) => ({
+    ...s,
+    theme: resolveCardTheme(undefined, idx),
+  })) : inventory.value.map((s, idx) => ({
+    code: s.sku_code,
+    name: s.title || s.display_label || s.sku_code,
+    displayLabel: s.display_label,
+    theme: resolveCardTheme(s.theme, idx),
+    units: s.total_units,
+    floor: 0,
   })))
   const sku = computed(() => {
     const key = String(route.params.sku ?? route.query.sku ?? '')
@@ -44,9 +114,34 @@ export function usePortalMarket() {
   })))
   const sealed = computed(() => preview ? preview.sealed : inventory.value.flatMap((s, index) =>
     (s.sealed_card_ids ?? []).map(id => ({ id, sku: index, price: 0 }))))
-  const asks = computed(() => preview ? preview.book(sku.value).map(a => ({ ...a, own: Boolean(a.own) })) : (book.value?.asks ?? []).map(l => ({
-    id: l.id, sku: sku.value, seller: l.seller_name || '#' + l.seller_id,
-    price: l.price_cents, qty: 1, own: l.seller_id === auth.user?.id,
+  const asks = computed(() => preview ? preview.book(sku.value).map(a => ({
+    ...a,
+    own: Boolean(a.own),
+    cardId: a.id,
+    title: series.value[sku.value]?.name ?? '',
+    displayLabel: series.value[sku.value]?.displayLabel ?? '',
+    cardCode: `RC-MK-${String(a.id).padStart(6, '0')}`,
+    theme: series.value[sku.value]?.theme ?? 'obsidian-gold',
+    totalUnits: series.value[sku.value]?.units ?? 0,
+    usedUnits: 0,
+    expiresAt: null as string | null,
+    createdAt: new Date(preview.now).toISOString(),
+  })) : (book.value?.asks ?? []).map(l => ({
+    id: l.id,
+    cardId: l.card_id,
+    sku: sku.value,
+    seller: l.seller_name || '#' + l.seller_id,
+    price: l.price_cents,
+    qty: 1,
+    own: l.seller_id === auth.user?.id,
+    title: l.title || series.value[sku.value]?.name || l.sku_code,
+    displayLabel: l.display_label || series.value[sku.value]?.displayLabel || l.sku_code,
+    cardCode: l.card_code || '',
+    theme: resolveCardTheme(l.theme || series.value[sku.value]?.theme, sku.value),
+    totalUnits: l.total_units || series.value[sku.value]?.units || 0,
+    usedUnits: l.used_units || 0,
+    expiresAt: l.expires_at ?? null,
+    createdAt: l.created_at,
   })))
   const bids = computed(() => preview ? preview.bids(sku.value) : (book.value?.bids ?? []).map(b => ({
     id: b.id, buyer: b.buyer_name || '#' + b.buyer_id, price: b.price_cents, qty: b.qty - b.filled_qty,

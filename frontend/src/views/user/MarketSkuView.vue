@@ -4,11 +4,11 @@ import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { money, cents, number, stamp, sum, day } from '@/mock/store'
 import { useAppStore } from '@/stores'
-import { marketKey, usePortalMarket } from '@/composables/usePortalMarket'
+import { marketKey, usePortalMarket, buildMarketHoloCard } from '@/composables/usePortalMarket'
 import PortalShell from '@/components/portal/PortalShell.vue'
 import CandleChart from '@/components/portal/CandleChart.vue'
 import ManageListings from '@/components/portal/ManageListings.vue'
-import ETokenGuide from '@/components/rewards/ETokenGuide.vue'
+import RewardCardHolographic from '@/components/rewards/RewardCardHolographic.vue'
 import Icon from '@/components/icons/Icon.vue'
 
 const { t } = useI18n()
@@ -19,6 +19,49 @@ const { preview, series, sku, code, asks, bids: bidList, listed, sealed, balance
 const app = useAppStore()
 const router = useRouter()
 const currentSeries = computed(() => series.value[sku.value])
+
+type PanelTab = 'listings' | 'bids' | 'trades' | 'chart'
+const activeTab = ref<PanelTab>('listings')
+
+// Listing Filter / Sort (BUFF-style toolbar)
+const filterText = ref('')
+const minPriceInput = ref('')
+const maxPriceInput = ref('')
+const sortBy = ref<'price_asc' | 'price_desc' | 'newest'>('price_asc')
+
+const filteredAsks = computed(() => {
+  const q = filterText.value.trim().toLowerCase()
+  const minCents = minPriceInput.value !== '' && Number.isFinite(Number(minPriceInput.value))
+    ? Math.max(0, cents(Number(minPriceInput.value)))
+    : null
+  const maxCents = maxPriceInput.value !== '' && Number.isFinite(Number(maxPriceInput.value))
+    ? Math.max(0, cents(Number(maxPriceInput.value)))
+    : null
+
+  return asks.value
+    .filter((a) => {
+      if (q) {
+        const hay = `${a.seller} ${a.cardCode} ${a.title} ${a.displayLabel} #${a.id}`.toLowerCase()
+        if (!hay.includes(q)) return false
+      }
+      if (minCents != null && a.price < minCents) return false
+      if (maxCents != null && a.price > maxCents) return false
+      return true
+    })
+    .slice()
+    .sort((a, b) => {
+      if (sortBy.value === 'price_desc') return b.price - a.price
+      if (sortBy.value === 'newest') return Date.parse(b.createdAt || '') - Date.parse(a.createdAt || '')
+      return a.price - b.price
+    })
+})
+
+function resetFilters() {
+  filterText.value = ''
+  minPriceInput.value = ''
+  maxPriceInput.value = ''
+  sortBy.value = 'price_asc'
+}
 
 // Color convention toggle: false = 绿涨红跌 (default), true = 红涨绿跌 (A股盘面)
 const cnColor = ref(localStorage.getItem('sub2api.kline.cnColor') === '1')
@@ -64,7 +107,52 @@ const quoteStats = computed(() => {
   return { first, last, high, low, vol, avg, diff, pct }
 })
 
-// Dual Orderbook (Bid 1..6 + Ask 1..6) below the K-Line chart
+const heroHoloCard = computed(() => {
+  if (!currentSeries.value) return null
+  const topAsk = asks.value[0]
+  return buildMarketHoloCard({
+    id: topAsk?.cardId ?? sku.value + 1,
+    skuIndex: sku.value,
+    code: currentSeries.value.code,
+    title: topAsk?.title || currentSeries.value.name,
+    displayLabel: topAsk?.displayLabel || currentSeries.value.displayLabel,
+    theme: topAsk?.theme || currentSeries.value.theme,
+    cardCode: topAsk?.cardCode || '',
+    totalUnits: topAsk?.totalUnits || currentSeries.value.units,
+    usedUnits: topAsk?.usedUnits ?? 0,
+    expiresAt: topAsk?.expiresAt ?? null,
+    createdAt: topAsk?.createdAt,
+  })
+})
+
+function buildRowHoloCard(a: (typeof asks.value)[number]) {
+  return buildMarketHoloCard({
+    id: a.cardId,
+    skuIndex: sku.value,
+    code: currentSeries.value?.code ?? '',
+    title: a.title || currentSeries.value?.name || '',
+    displayLabel: a.displayLabel || currentSeries.value?.displayLabel || '',
+    theme: a.theme || currentSeries.value?.theme,
+    cardCode: a.cardCode,
+    totalUnits: a.totalUnits || currentSeries.value?.units || 0,
+    usedUnits: a.usedUnits,
+    expiresAt: a.expiresAt,
+    createdAt: a.createdAt,
+  })
+}
+
+function remainingInfo(a: (typeof asks.value)[number]) {
+  const totalUnits = Math.max(1, a.totalUnits || currentSeries.value?.units || 1)
+  const remUnits = Math.max(0, totalUnits - (a.usedUnits || 0))
+  const pct = Math.max(0, Math.min(100, (remUnits / totalUnits) * 100))
+  return {
+    totalEtoken: Math.round(totalUnits / 10),
+    remEtoken: Math.round(remUnits / 10),
+    pct,
+  }
+}
+
+// Dual Orderbook (Bid 1..6 + Ask 1..6) inside Chart Tab
 const bidDepth = computed(() => {
   const levels = bidList.value.slice(0, 6)
   const maxQty = Math.max(1, ...levels.map((l) => l.qty))
@@ -95,11 +183,11 @@ const bidPowerPct = computed(() => {
 const totalStock = computed(() => sum(asks.value, (a) => a.qty))
 const sealedOfSku = computed(() => sealed.value.filter((c) => c.sku === sku.value))
 
-// Recent 12 trades for live tape
+// Recent trades
 const recentTrades = computed(() => {
-  const list = fullTape.value.slice(-13)
+  const list = fullTape.value.slice(-30)
   const out: { time: number; price: number; qty: number; up: boolean }[] = []
-  for (let i = list.length - 1; i >= (preview ? 1 : 0) && out.length < 12; i--) {
+  for (let i = list.length - 1; i >= (preview ? 1 : 0) && out.length < 30; i--) {
     out.push({
       time: list[i].time,
       price: list[i].price,
@@ -124,6 +212,7 @@ watch(floor, (value, old) => {
 watch(code, () => {
   qty.value = 1
   limitPriceDollar.value = (floor.value / 100).toFixed(2)
+  resetFilters()
 })
 
 function flashTicket() {
@@ -177,6 +266,14 @@ function quickBuyAsk(offer: { id: number; price: number }) {
   void market.buy(1, offer)
 }
 
+function openBidPanel() {
+  activeTab.value = 'chart'
+  tradeSide.value = 'buy'
+  orderType.value = 'limit'
+  limitPriceDollar.value = ((bestBid.value || floor.value) / 100).toFixed(2)
+  flashTicket()
+}
+
 function fillFromOrderbook(side: 'buy' | 'sell', price: number) {
   tradeSide.value = side
   orderType.value = 'limit'
@@ -184,7 +281,6 @@ function fillFromOrderbook(side: 'buy' | 'sell', price: number) {
   flashTicket()
 }
 
-// One-click smart pricing presets (一键定价)
 const pricePresets = computed(() => {
   if (tradeSide.value === 'sell') {
     return [
@@ -206,7 +302,6 @@ function applyQuickPrice(centsVal: number) {
   limitPriceDollar.value = (Math.max(1, centsVal) / 100).toFixed(2)
 }
 
-// K-Line Right-Click Handlers
 function onQuickOrder(payload: { side: 'buy' | 'sell'; price: number }) {
   tradeSide.value = payload.side
   orderType.value = 'limit'
@@ -223,491 +318,655 @@ function selectSku(idx: number) {
     void router.push(`/market/${preview ? idx : encodeURIComponent(series.value[idx].code)}`)
   }
 }
+
+function sellerInitial(name: string): string {
+  const cleaned = (name || '?').trim()
+  return cleaned ? cleaned.charAt(0).toUpperCase() : '?'
+}
 </script>
 
 <template>
   <PortalShell>
     <p v-if="!currentSeries">{{ t(loading ? 'common.loading' : 'assets.empty') }}</p>
-    <div v-else class="terminal-page">
-      <!-- Top Breadcrumb + Quick SKU Switcher + Color Convention Toggle -->
-      <header class="terminal-topbar">
-        <div class="topbar-left">
-          <RouterLink class="back-btn" :to="{ path: '/market', query: { sku: preview ? sku : code } }">
-            <Icon name="arrowLeft" size="sm" />交易市场
-          </RouterLink>
+    <div v-else class="buff-page">
+      <!-- Breadcrumb -->
+      <nav class="buff-breadcrumb" aria-label="面包屑导航">
+        <RouterLink class="crumb-link" :to="{ path: '/market', query: { sku: preview ? sku : code } }">
+          交易市场
+        </RouterLink>
+        <span class="crumb-sep">/</span>
+        <span class="crumb-current">{{ currentSeries.name }}</span>
+      </nav>
 
-          <nav class="sku-switcher" aria-label="切换卡种盘面">
-            <button
-              v-for="(s, i) in series"
-              :key="s.code"
-              type="button"
-              class="sku-tab"
-              :class="{ active: i === sku }"
-              :data-sku="i"
-              @click="selectSku(i)"
-            >
-              <span class="sku-dot" />
-              <span>{{ s.name }}</span>
-            </button>
-          </nav>
+      <!-- BUFF-style Dark Atmospheric Hero Header -->
+      <section class="buff-hero">
+        <div class="buff-hero-main">
+          <!-- Left: Real Holographic Card Cover -->
+          <div class="buff-hero-cover">
+            <RewardCardHolographic v-if="heroHoloCard" :card="heroHoloCard" />
+          </div>
+
+          <!-- Right: SKU Identity, Notice, Reference Price & Actions -->
+          <div class="buff-hero-info">
+            <div class="buff-hero-title-row">
+              <div>
+                <h1 class="buff-hero-title">{{ currentSeries.name }}</h1>
+                <div class="buff-hero-tags">
+                  <span>类目：<b class="font-mono">{{ currentSeries.code }}</b></span>
+                  <span class="tag-sep">|</span>
+                  <span>
+                    规格：
+                    <b>{{ resetCard ? '7日消费重置卡' : `${number(Math.round(currentSeries.units / 10))} eToken` }}</b>
+                  </span>
+                  <span class="tag-sep">|</span>
+                  <span>适用：<b>{{ currentSeries.displayLabel }}</b></span>
+                  <span class="tag-sep">|</span>
+                  <span>在售：<b>{{ totalStock }}</b> 张</span>
+                </div>
+              </div>
+              <div class="buff-hero-meta-right">
+                <span class="balance-pill">可用余额 {{ money(balance) }}</span>
+              </div>
+            </div>
+
+            <div class="buff-notice-bar">
+              <span class="notice-badge">说明</span>
+              <span>仅展示未启用（封存）可交易卡片，购买后自动转入您的卡包，可在需要时手动激活使用或再次挂单转让。</span>
+            </div>
+
+            <div class="buff-hero-bottom">
+              <div class="buff-price-group">
+                <div class="buff-ref-price">
+                  <small>参考地板价 |</small>
+                  <strong>{{ floor ? money(floor) : '—' }}</strong>
+                  <span
+                    class="delta-chip"
+                    :style="{ color: quoteStats.diff >= 0 ? upColor : downColor }"
+                  >
+                    {{ quoteStats.pct >= 0 ? '+' : '' }}{{ quoteStats.pct.toFixed(2) }}%
+                  </span>
+                </div>
+                <div class="buff-sub-metrics">
+                  <span>24h 均价 <b>{{ money(quoteStats.avg) }}</b></span>
+                  <span>最高求购 <b>{{ bestBid ? money(bestBid) : '—' }}</b></span>
+                  <span>24h 成交 <b>{{ quoteStats.vol }}</b></span>
+                </div>
+              </div>
+
+              <div class="buff-hero-actions">
+                <button type="button" class="hero-btn sell" @click="managing = true">
+                  我要出售 ({{ listed.length }})
+                </button>
+                <button type="button" class="hero-btn bid" @click="openBidPanel">
+                  我要采购
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
 
-        <div class="topbar-right">
+        <!-- Sibling SKU Switcher Pills (like BUFF wear-tier selector) -->
+        <div class="buff-sku-pills" role="tablist" aria-label="切换在售类目">
           <button
+            v-for="(s, i) in series"
+            :key="s.code"
             type="button"
-            class="color-toggle"
-            title="切换涨跌配色习惯"
-            @click="toggleColorMode"
+            class="sku-pill"
+            :class="{ active: i === sku }"
+            @click="selectSku(i)"
           >
-            <span class="dot-pair">
-              <i :style="{ background: upColor }" />
-              <i :style="{ background: downColor }" />
-            </span>
-            {{ cnColor ? '红涨绿跌' : '绿涨红跌' }}
+            <span class="pill-dot" />
+            <span class="pill-name">{{ s.name }}</span>
+            <span v-if="i === sku && floor" class="pill-price">{{ money(floor) }}</span>
           </button>
-          <button type="button" class="primary sell-btn" @click="managing = true">
-            <Icon name="plus" size="sm" />{{ t('portal.sell') }} · {{ listed.length }}
-          </button>
-        </div>
-      </header>
-
-      <!-- Stock-Terminal Quote Header Strip -->
-      <section class="surface quote-banner" :data-sku="sku">
-        <div class="quote-identity">
-          <div class="flex flex-wrap items-center gap-2.5">
-            <h1 class="quote-name">{{ currentSeries.name }}</h1>
-            <span class="quote-code">{{ currentSeries.code }}</span>
-            <span class="quote-spec">
-              <template v-if="resetCard">7日消费重置卡</template>
-              <template v-else>{{ number(currentSeries.units) }} eToken</template>
-            </span>
-          </div>
-
-          <div class="quote-price-row">
-            <strong
-              class="quote-price"
-              :style="{ color: quoteStats.diff >= 0 ? upColor : downColor }"
-            >
-              {{ money(floor) }}
-            </strong>
-            <span
-              class="quote-delta"
-              :style="{
-                color: quoteStats.diff >= 0 ? upColor : downColor,
-                background: (quoteStats.diff >= 0 ? upColor : downColor) + '1a',
-              }"
-            >
-              {{ quoteStats.diff >= 0 ? '+' : '' }}{{ money(quoteStats.diff) }}
-              ({{ quoteStats.pct >= 0 ? '+' : '' }}{{ quoteStats.pct.toFixed(2) }}%)
-            </span>
-            <span class="quote-provider">{{ currentSeries.displayLabel }}</span>
-          </div>
-        </div>
-
-        <div class="quote-metrics">
-          <div class="qm-item">
-            <small>24h 最高</small>
-            <b>{{ money(quoteStats.high) }}</b>
-          </div>
-          <div class="qm-item">
-            <small>24h 最低</small>
-            <b>{{ money(quoteStats.low) }}</b>
-          </div>
-          <div class="qm-item">
-            <small>24h 均价</small>
-            <b>{{ money(quoteStats.avg) }}</b>
-          </div>
-          <div class="qm-item">
-            <small>24h 成交量</small>
-            <b>{{ quoteStats.vol }} 张</b>
-          </div>
-          <div class="qm-item">
-            <small>当前在售</small>
-            <b>{{ totalStock }} 张</b>
-          </div>
         </div>
       </section>
 
-      <!-- Main Stock Terminal Split: Left (K-Line + Dual Bid/Ask Orderbook) | Right (Order Ticket + Alerts + Trades) -->
-      <div class="terminal-grid">
-        <div class="main-col">
-          <!-- Interactive Candlestick K-Line -->
-          <section class="surface chart-panel">
-            <CandleChart
-              :tape="fullTape"
-          :bars="preview ? undefined : bars"
-          @update:period="period = $event"
-              :cn-color="cnColor"
-              :alerts="skuAlerts"
-              :orders="skuOrders"
-              @quick-order="onQuickOrder"
-              @add-alert="market.addAlert"
-              @remove-alert="market.removeAlert"
-            />
-          </section>
+      <!-- BUFF-style Main Panel Card -->
+      <section class="buff-panel">
+        <!-- Tab Bar -->
+        <div class="buff-tabs-bar">
+          <div class="buff-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              class="buff-tab"
+              :class="{ active: activeTab === 'listings' }"
+              @click="activeTab = 'listings'"
+            >
+              当前在售({{ asks.length }})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="buff-tab"
+              :class="{ active: activeTab === 'bids' }"
+              @click="activeTab = 'bids'"
+            >
+              采购({{ bidList.length }})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="buff-tab"
+              :class="{ active: activeTab === 'trades' }"
+              @click="activeTab = 'trades'"
+            >
+              成交记录
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="buff-tab"
+              :class="{ active: activeTab === 'chart' }"
+              @click="activeTab = 'chart'"
+            >
+              价格走势
+            </button>
+          </div>
 
-          <!-- Dual Buy & Sell Orderbook Below K-Line (买卖双边盘口) -->
-          <section class="surface dual-book-panel">
-            <div class="dual-book-head">
-              <div class="flex items-center gap-2">
-                <h3>买卖盘口深度</h3>
-                <span class="spread-pill">价差 {{ money(spread) }}</span>
-              </div>
-              <div class="power-bar-wrap" aria-label="买卖盘力道对比">
-                <span :style="{ color: upColor }">买盘 {{ bidPowerPct }}%</span>
-                <div class="power-track">
-                  <i :style="{ width: bidPowerPct + '%', background: upColor }" />
-                  <i :style="{ width: 100 - bidPowerPct + '%', background: downColor }" />
-                </div>
-                <span :style="{ color: downColor }">卖盘 {{ 100 - bidPowerPct }}%</span>
-              </div>
-            </div>
-
-            <div class="dual-book-grid">
-              <!-- Left: Buy / Bid Book (买盘五档) -->
-              <div class="book-side">
-                <div class="book-cols">
-                  <span>买盘档位</span>
-                  <span>买家</span>
-                  <span class="text-right">求购价 / 数量</span>
-                </div>
-                <div class="book-rows">
-                  <div
-                    v-for="row in bidDepth"
-                    :key="row.id"
-                    class="book-row"
-                    @click="fillFromOrderbook('sell', row.price)"
-                  >
-                    <span
-                      class="depth-bar left-bar"
-                      :style="{ width: row.barPct + '%', background: upColor + '1c' }"
-                    />
-                    <span class="cell rank-cell">
-                      <span class="rank-tag">买{{ row.rank }}</span>
-                      <span v-if="row.own" class="own-dot" title="我的挂单" />
-                    </span>
-                    <span class="cell peer-cell">{{ row.buyer }}</span>
-                    <span class="cell right-cell">
-                      <b :style="{ color: upColor }">{{ money(row.price) }}</b>
-                      <span class="qty-num">{{ row.qty }}</span>
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Right: Sell / Ask Book (卖盘五档) -->
-              <div class="book-side">
-                <div class="book-cols">
-                  <span>卖盘档位 / 挂单价</span>
-                  <span>卖家</span>
-                  <span class="text-right">数量 / 操作</span>
-                </div>
-                <div class="book-rows">
-                  <div
-                    v-for="row in askDepth"
-                    :key="row.id"
-                    class="book-row"
-                    @click="fillFromOrderbook('buy', row.price)"
-                  >
-                    <span
-                      class="depth-bar right-bar"
-                      :style="{ width: row.barPct + '%', background: downColor + '1c' }"
-                    />
-                    <span class="cell price-cell">
-                      <span class="rank-tag">卖{{ row.rank }}</span>
-                      <b :style="{ color: downColor }">{{ money(row.price) }}</b>
-                    </span>
-                    <span class="cell peer-cell">{{ row.seller }}</span>
-                    <span class="cell right-cell">
-                      <span class="qty-num">{{ row.qty }}</span>
-                      <button
-                        type="button"
-                        class="micro-buy"
-                        :disabled="busy || !!row.own"
-                        @click.stop="quickBuyAsk(row)"
-                      >
-                        {{ row.own ? '我的' : '买' }}
-                      </button>
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </section>
+          <div class="buff-tabs-right">
+            <button
+              v-if="activeTab === 'chart'"
+              type="button"
+              class="color-toggle"
+              @click="toggleColorMode"
+            >
+              <span class="dot-pair">
+                <i :style="{ background: upColor }" />
+                <i :style="{ background: downColor }" />
+              </span>
+              {{ cnColor ? '红涨绿跌' : '绿涨红跌' }}
+            </button>
+            <button
+              type="button"
+              class="sweep-btn"
+              :disabled="busy || !asks.some((a) => !a.own)"
+              @click="activeTab = 'chart'; tradeSide = 'buy'; orderType = 'market'"
+            >
+              批量购买
+            </button>
+          </div>
         </div>
 
-        <!-- Right Side Panel: Dual Buy/Sell Order Ticket + Price Alerts + Recent Trades -->
-        <aside class="side-stack">
-          <!-- Buy / Sell Order Ticket -->
-          <form
-            class="surface order-ticket"
-            :class="{ flashed: ticketFlash }"
-            @submit.prevent="submitOrder"
-          >
-            <div class="side-tabs" role="tablist">
-              <button
-                type="button"
-                role="tab"
-                class="side-tab buy"
-                :class="{ active: tradeSide === 'buy' }"
-                @click="tradeSide = 'buy'"
-              >
-                买入
-              </button>
-              <button
-                type="button"
-                role="tab"
-                class="side-tab sell"
-                :class="{ active: tradeSide === 'sell' }"
-                @click="tradeSide = 'sell'; orderType = 'limit'"
-              >
-                卖出
-              </button>
-            </div>
-
-            <div class="mode-row">
-              <button
-                v-if="tradeSide === 'buy'"
-                type="button"
-                class="mode-chip"
-                :class="{ active: orderType === 'market' }"
-                @click="orderType = 'market'"
-              >
-                市价扫货
-              </button>
-              <button
-                type="button"
-                class="mode-chip"
-                :class="{ active: orderType === 'limit' }"
-                @click="orderType = 'limit'"
-              >
-                {{ tradeSide === 'buy' ? '限价买单' : '限价挂卖' }}
-              </button>
-              <small class="ml-auto text-[11px] text-[var(--muted)]">
-                <template v-if="tradeSide === 'buy'">
-                  余额 {{ money(balance) }}
-                </template>
-                <template v-else>
-                  可卖封存 {{ sealedOfSku.length }} 张
-                </template>
-              </small>
-            </div>
-
-            <template v-if="orderType === 'limit'">
-              <div class="ticket-row">
-                <label for="limit-price-input">委托单价 ($)</label>
+        <!-- TAB 1: 当前在售 (BUFF-style Listing Table) -->
+        <div v-if="activeTab === 'listings'" class="buff-tab-body">
+          <div class="buff-filter-bar">
+            <div class="filter-left">
+              <input
+                v-model="filterText"
+                type="search"
+                class="filter-input search"
+                placeholder="搜索卖家 / 卡号 / 名称"
+              />
+              <div class="price-range">
                 <input
-                  id="limit-price-input"
-                  v-model="limitPriceDollar"
+                  v-model="minPriceInput"
                   type="number"
+                  min="0"
                   step="0.01"
-                  min="0.01"
-                  class="price-input"
-                  required
+                  class="filter-input price"
+                  placeholder="$ 最低价"
+                />
+                <span class="range-sep">–</span>
+                <input
+                  v-model="maxPriceInput"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  class="filter-input price"
+                  placeholder="$ 最高价"
                 />
               </div>
-
-              <div class="quick-price-grid" role="group" aria-label="一键定价">
-                <button
-                  v-for="preset in pricePresets"
-                  :key="preset.label"
-                  type="button"
-                  class="qp-btn"
-                  :class="{ active: limitPriceCents === preset.price }"
-                  @click="applyQuickPrice(preset.price)"
-                >
-                  <span>{{ preset.label }}</span>
-                  <b>{{ money(preset.price) }}</b>
-                </button>
-              </div>
-            </template>
-
-            <div class="ticket-row">
-              <div class="flex items-center gap-2">
-                <label for="sku-sweep-qty">{{ tradeSide === 'sell' ? '卖出数量' : t('portal.qty') }}</label>
-                <button
-                  v-if="tradeSide === 'sell' && sealedOfSku.length > 0"
-                  type="button"
-                  class="max-qty-chip"
-                  @click="qty = sealedOfSku.length"
-                >
-                  全部 {{ sealedOfSku.length }}
-                </button>
-              </div>
-              <div class="stepper">
-                <button
-                  type="button"
-                  :aria-label="t('portal.decrease')"
-                  :disabled="qty <= 1"
-                  @click="step(-1)"
-                >
-                  −
-                </button>
-                <input id="sku-sweep-qty" v-model.number="qty" type="number" min="1" required />
-                <button type="button" :aria-label="t('portal.increase')" @click="step(1)">
-                  <Icon name="plus" size="sm" />
-                </button>
-              </div>
-            </div>
-
-            <div class="ticket-row">
-              <span>{{ orderType === 'market' ? t('portal.estimate') : '委托总额' }}</span>
-              <strong class="ticket-total" aria-live="polite">
-                <template v-if="tradeSide === 'buy' && orderType === 'market'">
-                  {{ marketQuote.error && marketQuote.error !== 'noFunds' ? '—' : money(marketQuote.total) }}
-                </template>
-                <template v-else>
-                  {{ money(limitTotal) }}
-                </template>
-              </strong>
-            </div>
-
-            <button
-              class="order-submit"
-              :class="tradeSide"
-              type="submit"
-              :disabled="
-                busy || (tradeSide === 'buy' && orderType === 'market' && !!marketQuote.error) ||
-                (tradeSide === 'sell' && sealedOfSku.length < qty)
-              "
-            >
-              <template v-if="tradeSide === 'buy' && orderType === 'market'">
-                {{ marketQuote.error ? t('portal.' + marketQuote.error) : '市价立即买入' }}
-              </template>
-              <template v-else-if="tradeSide === 'buy'">
-                提交限价买单
-              </template>
-              <template v-else>
-                {{ sealedOfSku.length < qty ? '封存库存不足' : '提交限价卖单' }}
-              </template>
-            </button>
-
-            <!-- Active Limit Orders -->
-            <div v-if="skuOrders.length" class="active-orders">
-              <div class="sub-head">
-                <span>当前委托 ({{ skuOrders.length }})</span>
-              </div>
-              <div v-for="ord in skuOrders" :key="ord.id" class="order-item">
-                <span :style="{ color: ord.side === 'buy' ? upColor : downColor }">
-                  {{ ord.side === 'buy' ? '买' : '卖' }} {{ money(ord.price) }} × {{ ord.qty }}
-                </span>
-                <button
-                  type="button"
-                  class="mini-link"
-                  @click="market.cancelOrder(ord.id)"
-                >
-                  撤单
-                </button>
-              </div>
-            </div>
-          </form>
-
-          <!-- Price Alerts Panel (K-Line Markers + In-App & Email Notifications) -->
-          <section class="surface alerts-panel">
-            <div class="panel-head">
-              <h3>价格预警标记</h3>
-              <small>K 线右键添加</small>
-            </div>
-
-            <div v-if="skuAlerts.length" class="alerts-list">
-              <div
-                v-for="al in skuAlerts"
-                :key="al.id"
-                class="alert-row"
-                :class="{ triggered: al.triggered }"
+              <button
+                v-if="filterText || minPriceInput || maxPriceInput"
+                type="button"
+                class="filter-reset"
+                @click="resetFilters"
               >
-                <div class="min-w-0 flex-1">
-                  <div class="flex items-center gap-1.5">
-                    <b class="font-mono text-xs">{{ money(al.price) }}</b>
-                    <span class="alert-dir">
-                      {{ al.direction === 'above' ? '涨破' : '跌破' }}
-                    </span>
-                    <span v-if="al.triggered" class="alert-done">已触发</span>
-                  </div>
-                  <div class="alert-channels">
-                    <span v-if="al.inApp">平台内</span>
-                    <span v-if="al.email">邮箱</span>
-                  </div>
-                </div>
-                <div class="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    v-if="preview"
-                    class="mini-link accent"
-                    title="模拟价格触及该线，测试平台内+邮箱通知"
-                    @click="preview.triggerPriceAlert(al.id)"
-                  >
-                    测试触发
-                  </button>
-                  <button
-                    type="button"
-                    class="mini-link"
-                    aria-label="删除预警"
-                    @click="market.removeAlert(al.id)"
-                  >
-                    删除
-                  </button>
-                </div>
-              </div>
-            </div>
-            <p v-else class="text-xs text-[var(--muted)]">
-              在 K 线图任意价位点击鼠标右键，即可添加价格预警线并选择平台内或邮箱通知。
-            </p>
-          </section>
-
-          <!-- Recent Trades Tape (逐笔成交) -->
-          <section class="surface tape-panel">
-            <div class="panel-head">
-              <h3>最近成交</h3>
-              <small>逐笔记录</small>
-            </div>
-            <div class="tape-list">
-              <div
-                v-for="(tr, idx) in recentTrades.slice(0, 8)"
-                :key="tr.time + '-' + idx"
-                class="tape-row"
-              >
-                <span class="tape-time">{{ stamp(tr.time).slice(6, 14) }}</span>
-                <b :style="{ color: tr.up ? upColor : downColor }">{{ money(tr.price) }}</b>
-                <span class="tape-qty">{{ tr.qty }} 张</span>
-              </div>
-            </div>
-          </section>
-        </aside>
-      </div>
-
-      <!-- Bottom Full Listings Shelf for This SKU -->
-      <section class="sku-shelf-section">
-        <div class="shelf-head">
-          <h2>{{ currentSeries.name }} · 全部在售挂单</h2>
-          <small>共 {{ asks.length }} 笔挂单 · {{ totalStock }} 张库存</small>
-        </div>
-
-        <div class="shelf">
-          <article v-for="a in asks" :key="a.id" class="ticket" :data-sku="sku">
-            <div class="line">
-              <b class="series-name">{{ currentSeries.name }}</b>
-              <span class="ticket-provider">{{ currentSeries.displayLabel }}</span>
-            </div>
-            <div>
-              <strong class="flex items-baseline gap-1.5">
-                {{ resetCard ? t('portal.resetValue') : number(currentSeries.units) }}
-                <span v-if="!resetCard">eToken</span>
-                <ETokenGuide v-if="!resetCard" />
-              </strong>
-              <small>{{ t(resetCard ? 'portal.resetValid' : 'portal.valid') }}</small>
-            </div>
-            <div class="line">
-              <span class="flex items-center gap-2"><Icon name="user" size="sm" />{{ a.seller }}</span>
-              <small>{{ t('portal.stock') }} · {{ a.qty }}</small>
-            </div>
-            <div class="line ticket-buy">
-              <h2>{{ money(a.price) }}</h2>
-              <button class="primary" :disabled="busy || !!a.own" @click="quickBuyAsk(a)">
-                {{ t(a.own ? 'portal.own' : 'portal.buy') }}
+                重置
               </button>
             </div>
-          </article>
+            <div class="filter-right">
+              <select v-model="sortBy" class="filter-select" aria-label="排序方式">
+                <option value="price_asc">价格最低优先</option>
+                <option value="price_desc">价格最高优先</option>
+                <option value="newest">最新上架</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="buff-table-wrap">
+            <table class="buff-table">
+              <thead>
+                <tr>
+                  <th class="col-item">物品</th>
+                  <th class="col-wear">面额 / 剩余额度</th>
+                  <th class="col-seller">卖家</th>
+                  <th class="col-price">价格</th>
+                  <th class="col-action">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="a in filteredAsks" :key="a.id" class="buff-row">
+                  <td class="col-item">
+                    <div class="item-cell">
+                      <div class="item-thumb">
+                        <RewardCardHolographic :card="buildRowHoloCard(a)" />
+                      </div>
+                      <div class="item-meta">
+                        <b class="item-title">{{ a.title || currentSeries.name }}</b>
+                        <span class="item-code">{{ a.cardCode || `#${a.id}` }}</span>
+                      </div>
+                    </div>
+                  </td>
+                  <td class="col-wear">
+                    <div class="wear-cell">
+                      <div class="wear-text">
+                        <template v-if="resetCard">
+                          7日消费重置卡 · 封存全新
+                        </template>
+                        <template v-else>
+                          剩余 <b>{{ number(remainingInfo(a).remEtoken) }}</b> / {{ number(remainingInfo(a).totalEtoken) }} eToken
+                          <span class="wear-pct">{{ remainingInfo(a).pct.toFixed(0) }}%</span>
+                        </template>
+                      </div>
+                      <div class="wear-bar-track" aria-hidden="true">
+                        <div class="wear-bar-gradient" />
+                        <span
+                          class="wear-pointer"
+                          :style="{ left: `${Math.max(2, Math.min(98, 100 - remainingInfo(a).pct))}%` }"
+                        />
+                      </div>
+                    </div>
+                  </td>
+                  <td class="col-seller">
+                    <div class="seller-cell">
+                      <span class="seller-avatar">{{ sellerInitial(a.seller) }}</span>
+                      <span class="seller-name">{{ a.seller }}</span>
+                    </div>
+                  </td>
+                  <td class="col-price">
+                    <strong class="row-price">{{ money(a.price) }}</strong>
+                  </td>
+                  <td class="col-action">
+                    <button
+                      type="button"
+                      class="buff-buy-btn"
+                      :class="{ own: !!a.own }"
+                      :disabled="busy || !!a.own"
+                      @click="quickBuyAsk(a)"
+                    >
+                      {{ a.own ? '我的挂单' : '购买' }}
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+            <div v-if="!filteredAsks.length" class="buff-empty">
+              暂无符合筛选条件的在售卡片
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: 采购 (Buy Orders Table) -->
+        <div v-else-if="activeTab === 'bids'" class="buff-tab-body">
+          <div class="buff-table-wrap">
+            <table class="buff-table">
+              <thead>
+                <tr>
+                  <th class="col-seller">买家</th>
+                  <th class="col-wear">求购数量</th>
+                  <th class="col-price">求购单价</th>
+                  <th class="col-action">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="b in bidList" :key="b.id" class="buff-row">
+                  <td class="col-seller">
+                    <div class="seller-cell">
+                      <span class="seller-avatar buyer">{{ sellerInitial(b.buyer) }}</span>
+                      <span class="seller-name">{{ b.buyer }}</span>
+                    </div>
+                  </td>
+                  <td class="col-wear">
+                    <span class="font-mono text-sm font-semibold">{{ b.qty }} 张</span>
+                  </td>
+                  <td class="col-price">
+                    <strong class="row-price bid">{{ money(b.price) }}</strong>
+                  </td>
+                  <td class="col-action">
+                    <button
+                      type="button"
+                      class="buff-buy-btn sell-to-bid"
+                      :disabled="busy || !!b.own"
+                      @click="activeTab = 'chart'; fillFromOrderbook('sell', b.price)"
+                    >
+                      {{ b.own ? '我的求购' : '供货卖出' }}
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+            <div v-if="!bidList.length" class="buff-empty">
+              当前暂无求购订单，可在「价格走势」中提交限价买单
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: 成交记录 -->
+        <div v-else-if="activeTab === 'trades'" class="buff-tab-body">
+          <div class="buff-table-wrap">
+            <table class="buff-table">
+              <thead>
+                <tr>
+                  <th>成交时间</th>
+                  <th>物品</th>
+                  <th class="text-right">成交数量</th>
+                  <th class="text-right">成交价格</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(tr, idx) in recentTrades" :key="tr.time + '-' + idx" class="buff-row">
+                  <td class="font-mono text-xs text-[var(--muted)]">{{ stamp(tr.time) }}</td>
+                  <td class="font-medium">{{ currentSeries.name }}</td>
+                  <td class="text-right font-mono">{{ tr.qty }} 张</td>
+                  <td class="text-right">
+                    <strong class="font-mono" :style="{ color: tr.up ? upColor : downColor }">
+                      {{ money(tr.price) }}
+                    </strong>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+            <div v-if="!recentTrades.length" class="buff-empty">
+              暂无成交记录
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 4: 价格走势 (Full K-Line Terminal + Order Ticket + Alerts) -->
+        <div v-else class="buff-tab-body chart-tab-body">
+          <div class="terminal-grid">
+            <div class="main-col">
+              <section class="chart-panel">
+                <CandleChart
+                  :tape="fullTape"
+                  :bars="preview ? undefined : bars"
+                  @update:period="period = $event"
+                  :cn-color="cnColor"
+                  :alerts="skuAlerts"
+                  :orders="skuOrders"
+                  @quick-order="onQuickOrder"
+                  @add-alert="market.addAlert"
+                  @remove-alert="market.removeAlert"
+                />
+              </section>
+
+              <section class="dual-book-panel">
+                <div class="dual-book-head">
+                  <div class="flex items-center gap-2">
+                    <h3>买卖盘口深度</h3>
+                    <span class="spread-pill">价差 {{ money(spread) }}</span>
+                  </div>
+                  <div class="power-bar-wrap" aria-label="买卖盘力道对比">
+                    <span :style="{ color: upColor }">买盘 {{ bidPowerPct }}%</span>
+                    <div class="power-track">
+                      <i :style="{ width: bidPowerPct + '%', background: upColor }" />
+                      <i :style="{ width: 100 - bidPowerPct + '%', background: downColor }" />
+                    </div>
+                    <span :style="{ color: downColor }">卖盘 {{ 100 - bidPowerPct }}%</span>
+                  </div>
+                </div>
+
+                <div class="dual-book-grid">
+                  <div class="book-side">
+                    <div class="book-cols">
+                      <span>买盘档位</span>
+                      <span>买家</span>
+                      <span class="text-right">求购价 / 数量</span>
+                    </div>
+                    <div class="book-rows">
+                      <div
+                        v-for="row in bidDepth"
+                        :key="row.id"
+                        class="book-row"
+                        @click="fillFromOrderbook('sell', row.price)"
+                      >
+                        <span
+                          class="depth-bar left-bar"
+                          :style="{ width: row.barPct + '%', background: upColor + '1c' }"
+                        />
+                        <span class="cell rank-cell">
+                          <span class="rank-tag">买{{ row.rank }}</span>
+                          <span v-if="row.own" class="own-dot" title="我的挂单" />
+                        </span>
+                        <span class="cell peer-cell">{{ row.buyer }}</span>
+                        <span class="cell right-cell">
+                          <b :style="{ color: upColor }">{{ money(row.price) }}</b>
+                          <span class="qty-num">{{ row.qty }}</span>
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="book-side">
+                    <div class="book-cols">
+                      <span>卖盘档位 / 挂单价</span>
+                      <span>卖家</span>
+                      <span class="text-right">数量 / 操作</span>
+                    </div>
+                    <div class="book-rows">
+                      <div
+                        v-for="row in askDepth"
+                        :key="row.id"
+                        class="book-row"
+                        @click="fillFromOrderbook('buy', row.price)"
+                      >
+                        <span
+                          class="depth-bar right-bar"
+                          :style="{ width: row.barPct + '%', background: downColor + '1c' }"
+                        />
+                        <span class="cell price-cell">
+                          <span class="rank-tag">卖{{ row.rank }}</span>
+                          <b :style="{ color: downColor }">{{ money(row.price) }}</b>
+                        </span>
+                        <span class="cell peer-cell">{{ row.seller }}</span>
+                        <span class="cell right-cell">
+                          <span class="qty-num">{{ row.qty }}</span>
+                          <button
+                            type="button"
+                            class="micro-buy"
+                            :disabled="busy || !!row.own"
+                            @click.stop="quickBuyAsk(row)"
+                          >
+                            {{ row.own ? '我的' : '买' }}
+                          </button>
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            </div>
+
+            <aside class="side-stack">
+              <form
+                class="order-ticket"
+                :class="{ flashed: ticketFlash }"
+                @submit.prevent="submitOrder"
+              >
+                <div class="side-tabs" role="tablist">
+                  <button
+                    type="button"
+                    role="tab"
+                    class="side-tab buy"
+                    :class="{ active: tradeSide === 'buy' }"
+                    @click="tradeSide = 'buy'"
+                  >
+                    买入
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    class="side-tab sell"
+                    :class="{ active: tradeSide === 'sell' }"
+                    @click="tradeSide = 'sell'; orderType = 'limit'"
+                  >
+                    卖出
+                  </button>
+                </div>
+
+                <div class="mode-row">
+                  <button
+                    v-if="tradeSide === 'buy'"
+                    type="button"
+                    class="mode-chip"
+                    :class="{ active: orderType === 'market' }"
+                    @click="orderType = 'market'"
+                  >
+                    市价扫货
+                  </button>
+                  <button
+                    type="button"
+                    class="mode-chip"
+                    :class="{ active: orderType === 'limit' }"
+                    @click="orderType = 'limit'"
+                  >
+                    {{ tradeSide === 'buy' ? '限价买单' : '限价挂卖' }}
+                  </button>
+                  <small class="ml-auto text-[11px] text-[var(--muted)]">
+                    <template v-if="tradeSide === 'buy'">余额 {{ money(balance) }}</template>
+                    <template v-else>可卖封存 {{ sealedOfSku.length }} 张</template>
+                  </small>
+                </div>
+
+                <template v-if="orderType === 'limit'">
+                  <div class="ticket-row">
+                    <label for="limit-price-input">委托单价 ($)</label>
+                    <input
+                      id="limit-price-input"
+                      v-model="limitPriceDollar"
+                      type="number"
+                      step="0.01"
+                      min="0.01"
+                      class="price-input"
+                      required
+                    />
+                  </div>
+
+                  <div class="quick-price-grid" role="group" aria-label="一键定价">
+                    <button
+                      v-for="preset in pricePresets"
+                      :key="preset.label"
+                      type="button"
+                      class="qp-btn"
+                      :class="{ active: limitPriceCents === preset.price }"
+                      @click="applyQuickPrice(preset.price)"
+                    >
+                      <span>{{ preset.label }}</span>
+                      <b>{{ money(preset.price) }}</b>
+                    </button>
+                  </div>
+                </template>
+
+                <div class="ticket-row">
+                  <div class="flex items-center gap-2">
+                    <label for="sku-sweep-qty">{{ tradeSide === 'sell' ? '卖出数量' : t('portal.qty') }}</label>
+                    <button
+                      v-if="tradeSide === 'sell' && sealedOfSku.length > 0"
+                      type="button"
+                      class="max-qty-chip"
+                      @click="qty = sealedOfSku.length"
+                    >
+                      全部 {{ sealedOfSku.length }}
+                    </button>
+                  </div>
+                  <div class="stepper">
+                    <button
+                      type="button"
+                      :aria-label="t('portal.decrease')"
+                      :disabled="qty <= 1"
+                      @click="step(-1)"
+                    >
+                      −
+                    </button>
+                    <input id="sku-sweep-qty" v-model.number="qty" type="number" min="1" required />
+                    <button type="button" :aria-label="t('portal.increase')" @click="step(1)">
+                      <Icon name="plus" size="sm" />
+                    </button>
+                  </div>
+                </div>
+
+                <div class="ticket-row">
+                  <span>{{ orderType === 'market' ? t('portal.estimate') : '委托总额' }}</span>
+                  <strong class="ticket-total" aria-live="polite">
+                    <template v-if="tradeSide === 'buy' && orderType === 'market'">
+                      {{ marketQuote.error && marketQuote.error !== 'noFunds' ? '—' : money(marketQuote.total) }}
+                    </template>
+                    <template v-else>{{ money(limitTotal) }}</template>
+                  </strong>
+                </div>
+
+                <button
+                  class="order-submit"
+                  :class="tradeSide"
+                  type="submit"
+                  :disabled="
+                    busy || (tradeSide === 'buy' && orderType === 'market' && !!marketQuote.error) ||
+                    (tradeSide === 'sell' && sealedOfSku.length < qty)
+                  "
+                >
+                  <template v-if="tradeSide === 'buy' && orderType === 'market'">
+                    {{ marketQuote.error ? t('portal.' + marketQuote.error) : '市价立即买入' }}
+                  </template>
+                  <template v-else-if="tradeSide === 'buy'">提交限价买单</template>
+                  <template v-else>{{ sealedOfSku.length < qty ? '封存库存不足' : '提交限价卖单' }}</template>
+                </button>
+
+                <div v-if="skuOrders.length" class="active-orders">
+                  <div class="sub-head"><span>当前委托 ({{ skuOrders.length }})</span></div>
+                  <div v-for="ord in skuOrders" :key="ord.id" class="order-item">
+                    <span :style="{ color: ord.side === 'buy' ? upColor : downColor }">
+                      {{ ord.side === 'buy' ? '买' : '卖' }} {{ money(ord.price) }} × {{ ord.qty }}
+                    </span>
+                    <button type="button" class="mini-link" @click="market.cancelOrder(ord.id)">撤单</button>
+                  </div>
+                </div>
+              </form>
+
+              <section class="alerts-panel">
+                <div class="panel-head">
+                  <h3>价格预警标记</h3>
+                  <small>K 线右键添加</small>
+                </div>
+                <div v-if="skuAlerts.length" class="alerts-list">
+                  <div
+                    v-for="al in skuAlerts"
+                    :key="al.id"
+                    class="alert-row"
+                    :class="{ triggered: al.triggered }"
+                  >
+                    <div class="min-w-0 flex-1">
+                      <div class="flex items-center gap-1.5">
+                        <b class="font-mono text-xs">{{ money(al.price) }}</b>
+                        <span class="alert-dir">{{ al.direction === 'above' ? '涨破' : '跌破' }}</span>
+                        <span v-if="al.triggered" class="alert-done">已触发</span>
+                      </div>
+                      <div class="alert-channels">
+                        <span v-if="al.inApp">平台内</span>
+                        <span v-if="al.email">邮箱</span>
+                      </div>
+                    </div>
+                    <button type="button" class="mini-link" @click="market.removeAlert(al.id)">删除</button>
+                  </div>
+                </div>
+                <p v-else class="text-xs text-[var(--muted)]">
+                  在 K 线图任意价位点击鼠标右键，即可添加价格预警线。
+                </p>
+              </section>
+            </aside>
+          </div>
         </div>
       </section>
 
@@ -717,104 +976,604 @@ function selectSku(idx: number) {
 </template>
 
 <style scoped>
-.terminal-page {
+.buff-page {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
 }
 
-.terminal-topbar {
+.buff-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.crumb-link:hover {
+  color: var(--accent);
+}
+
+.crumb-current {
+  color: var(--text);
+  font-weight: 500;
+}
+
+/* BUFF-style Dark Atmospheric Hero Header */
+.buff-hero {
+  border-radius: 16px;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 12% 35%, rgba(56, 189, 248, 0.16), transparent 50%),
+    radial-gradient(ellipse at 85% 20%, rgba(245, 158, 11, 0.14), transparent 55%),
+    linear-gradient(135deg, #0f172a 0%, #172033 55%, #0c1322 100%);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  color: #f8fafc;
+  box-shadow: 0 18px 40px -24px rgba(2, 6, 23, 0.75);
+}
+
+.buff-hero-main {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: 24px;
+  align-items: center;
+  padding: 22px 24px 18px;
+}
+
+.buff-hero-cover {
+  width: 100%;
+  max-width: 280px;
+}
+
+.buff-hero-info {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.buff-hero-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.buff-hero-title {
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+  line-height: 1.2;
+}
+
+.buff-hero-tags {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.buff-hero-tags b {
+  color: #e2e8f0;
+  font-weight: 600;
+}
+
+.tag-sep {
+  opacity: 0.35;
+}
+
+.balance-pill {
+  font-size: 12px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  color: #cbd5e1;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  font-variant-numeric: tabular-nums;
+}
+
+.buff-notice-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: #fcd34d;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.25);
+}
+
+.notice-badge {
+  flex: none;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  color: #0f172a;
+  background: #f59e0b;
+}
+
+.buff-hero-bottom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 2px;
+}
+
+.buff-price-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.buff-ref-price {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.buff-ref-price small {
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.buff-ref-price strong {
+  font-size: 28px;
+  font-weight: 800;
+  color: #fbbf24;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.delta-chip {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.buff-sub-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.buff-sub-metrics b {
+  color: #f1f5f9;
+  font-variant-numeric: tabular-nums;
+}
+
+.buff-hero-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.hero-btn {
+  min-width: 108px;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #ffffff;
+  transition: filter 0.16s ease, transform 0.16s ease;
+}
+
+.hero-btn:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+
+.hero-btn.sell {
+  background: #4776c9;
+}
+
+.hero-btn.bid {
+  background: #be3b4f;
+}
+
+/* Sibling SKU Switcher Pills */
+.buff-sku-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 24px 16px;
+  background: rgba(2, 6, 23, 0.35);
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.sku-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: #cbd5e1;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  transition: all 0.15s ease;
+}
+
+.sku-pill:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.sku-pill.active {
+  background: #4776c9;
+  border-color: #60a5fa;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.pill-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0.7;
+}
+
+.pill-price {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  opacity: 0.92;
+}
+
+/* Main Panel Card */
+.buff-panel {
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.buff-tabs-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  padding: 0 18px;
+  background: #141c2f;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
 }
 
-.topbar-left,
-.topbar-right {
+.buff-tabs {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-
-.back-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border-radius: 10px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  transition: border-color 0.18s ease, color 0.18s ease;
-}
-
-.back-btn:hover {
-  border-color: var(--line-strong);
-  color: var(--accent);
-}
-
-.sku-switcher {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
   gap: 4px;
-  padding: 3px;
-  border-radius: 11px;
-  background: var(--surface);
-  border: 1px solid var(--line);
 }
 
-.sku-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 11px;
-  border-radius: 8px;
-  font-size: 12.5px;
+.buff-tab {
+  position: relative;
+  padding: 13px 16px;
+  font-size: 13.5px;
   font-weight: 500;
-  color: var(--muted);
+  color: #94a3b8;
   background: transparent;
-  transition: background 0.16s ease, color 0.16s ease;
+  transition: color 0.16s ease;
 }
 
-.sku-tab:hover {
-  color: var(--text);
+.buff-tab:hover {
+  color: #e2e8f0;
 }
 
-.sku-tab.active {
-  color: var(--text);
-  background: var(--surface-2);
+.buff-tab.active {
+  color: #ffffff;
   font-weight: 600;
 }
 
-.sku-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: var(--series, var(--accent));
+.buff-tab.active::after {
+  content: '';
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 0;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: #4776c9;
 }
 
+.buff-tabs-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+}
+
+.sweep-btn {
+  padding: 6px 14px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #ffffff;
+  background: #4776c9;
+}
+
+.sweep-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.buff-tab-body {
+  padding: 14px 18px 18px;
+}
+
+/* Filter Toolbar */
+.buff-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.filter-left,
+.filter-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.filter-input,
+.filter-select {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+
+.filter-input.search {
+  width: 190px;
+}
+
+.filter-input.price {
+  width: 92px;
+  font-variant-numeric: tabular-nums;
+}
+
+.price-range {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.range-sep {
+  color: var(--muted);
+}
+
+.filter-reset {
+  font-size: 12px;
+  color: var(--accent);
+  padding: 0 6px;
+}
+
+/* BUFF-style Listing Table */
+.buff-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.buff-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.buff-table thead th {
+  text-align: left;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.buff-row {
+  border-bottom: 1px solid var(--line);
+  transition: background 0.14s ease;
+}
+
+.buff-row:hover {
+  background: var(--surface-2);
+}
+
+.buff-table td {
+  padding: 12px;
+  vertical-align: middle;
+}
+
+.item-cell {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.item-thumb {
+  width: 112px;
+  flex: none;
+}
+
+.item-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.item-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.item-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* Wear-style Remaining Quota Bar */
+.wear-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 185px;
+  max-width: 260px;
+}
+
+.wear-text {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.wear-text b {
+  color: var(--text);
+}
+
+.wear-pct {
+  margin-left: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: #10b981;
+}
+
+.wear-bar-track {
+  position: relative;
+  height: 5px;
+  border-radius: 999px;
+  overflow: visible;
+}
+
+.wear-bar-gradient {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #10b981 0%, #84cc16 32%, #f59e0b 68%, #ef4444 100%);
+}
+
+.wear-pointer {
+  position: absolute;
+  top: -3px;
+  width: 0;
+  height: 0;
+  transform: translateX(-50%);
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 5px solid var(--text);
+}
+
+/* Seller Cell */
+.seller-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.seller-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: #ffffff;
+  background: linear-gradient(135deg, #334155, #64748b);
+  flex: none;
+}
+
+.seller-avatar.buyer {
+  background: linear-gradient(135deg, #0f766e, #10b981);
+}
+
+.seller-name {
+  font-size: 13px;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.col-price,
+.col-action {
+  white-space: nowrap;
+}
+
+.row-price {
+  font-size: 17px;
+  font-weight: 700;
+  color: #f59e0b;
+  font-variant-numeric: tabular-nums;
+}
+
+.row-price.bid {
+  color: #10b981;
+}
+
+.buff-buy-btn {
+  min-width: 78px;
+  height: 32px;
+  padding: 0 16px;
+  border-radius: 5px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #ffffff;
+  background: #4776c9;
+  transition: filter 0.14s ease;
+}
+
+.buff-buy-btn:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+
+.buff-buy-btn.sell-to-bid {
+  background: #10b981;
+}
+
+.buff-buy-btn.own,
+.buff-buy-btn:disabled {
+  background: var(--surface-2);
+  color: var(--muted);
+  border: 1px solid var(--line);
+  cursor: default;
+}
+
+.buff-empty {
+  padding: 36px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* Chart Tab Styles */
 .color-toggle {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 6px 11px;
-  border-radius: 10px;
+  padding: 5px 10px;
+  border-radius: 7px;
   font-size: 12px;
-  color: var(--muted);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  transition: color 0.16s ease, border-color 0.16s ease;
-}
-
-.color-toggle:hover {
-  color: var(--text);
-  border-color: var(--line-strong);
+  color: #cbd5e1;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
 }
 
 .dot-pair {
@@ -829,107 +1588,9 @@ function selectSku(idx: number) {
   display: block;
 }
 
-.sell-btn {
-  min-height: 34px;
-  padding: 6px 14px;
-  font-size: 13px;
-}
-
-/* Quote Banner */
-.quote-banner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 18px;
-  padding: 18px 22px;
-}
-
-.quote-identity {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.quote-name {
-  font-size: 22px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  line-height: 1.15;
-}
-
-.quote-code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11.5px;
-  padding: 2px 8px;
-  border-radius: 6px;
-  color: var(--muted);
-  background: var(--surface-2);
-  border: 1px solid var(--line);
-}
-
-.quote-spec {
-  font-size: 11.5px;
-  color: var(--accent);
-}
-
-.quote-price-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 10px;
-}
-
-.quote-price {
-  font-size: 32px;
-  font-weight: 700;
-  letter-spacing: -0.03em;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-}
-
-.quote-delta {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12.5px;
-  font-weight: 600;
-  padding: 3px 9px;
-  border-radius: 7px;
-  font-variant-numeric: tabular-nums;
-}
-
-.quote-provider {
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.quote-metrics {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 18px 26px;
-}
-
-.qm-item {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.qm-item small {
-  font-size: 11px;
-  color: var(--muted);
-}
-
-.qm-item b {
-  font-size: 14.5px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-/* Main Terminal Split */
 .terminal-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 336px;
+  grid-template-columns: minmax(0, 1fr) 326px;
   gap: 16px;
   align-items: start;
 }
@@ -941,16 +1602,22 @@ function selectSku(idx: number) {
   min-width: 0;
 }
 
-.chart-panel {
-  padding: 16px 18px;
+.chart-panel,
+.dual-book-panel,
+.order-ticket,
+.alerts-panel {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
 }
 
-/* Dual Buy / Sell Orderbook Below K-Line */
-.dual-book-panel {
-  padding: 16px 18px;
+.dual-book-panel,
+.order-ticket,
+.alerts-panel {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 .dual-book-head {
@@ -961,8 +1628,9 @@ function selectSku(idx: number) {
   gap: 12px;
 }
 
-.dual-book-head h3 {
-  font-size: 14.5px;
+.dual-book-head h3,
+.panel-head h3 {
+  font-size: 14px;
   font-weight: 600;
 }
 
@@ -972,7 +1640,7 @@ function selectSku(idx: number) {
   padding: 2px 8px;
   border-radius: 6px;
   color: var(--muted);
-  background: var(--surface-2);
+  background: var(--surface);
   border: 1px solid var(--line);
 }
 
@@ -997,7 +1665,6 @@ function selectSku(idx: number) {
 .power-track i {
   display: block;
   height: 100%;
-  transition: width 0.25s ease;
 }
 
 .dual-book-grid {
@@ -1036,11 +1703,10 @@ function selectSku(idx: number) {
   overflow: hidden;
   font-size: 12px;
   cursor: pointer;
-  transition: background 0.14s ease;
 }
 
 .book-row:hover {
-  background: var(--surface-2);
+  background: var(--surface);
 }
 
 .depth-bar {
@@ -1051,405 +1717,58 @@ function selectSku(idx: number) {
   border-radius: 6px;
 }
 
-.depth-bar.left-bar {
-  right: 0;
-}
+.depth-bar.left-bar { right: 0; }
+.depth-bar.right-bar { left: 0; }
 
-.depth-bar.right-bar {
-  left: 0;
-}
+.cell { position: relative; z-index: 1; }
+.rank-cell, .price-cell { display: flex; align-items: center; gap: 6px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.rank-tag { font-size: 10.5px; color: var(--muted); }
+.own-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--accent); }
+.peer-cell { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.right-cell { display: flex; align-items: center; justify-content: flex-end; gap: 8px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+.micro-buy { padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; color: var(--accent); background: var(--tint); border: 1px solid var(--line-strong); }
+.micro-buy:disabled { opacity: 0.45; cursor: default; }
 
-.cell {
-  position: relative;
-  z-index: 1;
-}
-
-.rank-cell,
-.price-cell {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-
-.rank-tag {
-  font-size: 10.5px;
-  color: var(--muted);
-}
-
-.own-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--accent);
-}
-
-.peer-cell {
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.right-cell {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-variant-numeric: tabular-nums;
-}
-
-.qty-num {
-  color: var(--text);
-}
-
-.micro-buy {
-  padding: 2px 8px;
-  border-radius: 6px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--accent);
-  background: var(--tint);
-  border: 1px solid var(--line-strong);
-}
-
-.micro-buy:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-/* Right Side Stack */
-.side-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.order-ticket,
-.alerts-panel,
-.tape-panel {
-  padding: 14px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.order-ticket.flashed {
-  box-shadow: 0 0 0 2px var(--accent);
-  transition: box-shadow 0.25s ease;
-}
-
-.side-tabs {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 4px;
-  padding: 3px;
-  border-radius: 10px;
-  background: var(--surface-2);
-  border: 1px solid var(--line);
-}
-
-.side-tab {
-  padding: 6px 0;
-  border-radius: 7px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--muted);
-  background: transparent;
-  transition: background 0.16s ease, color 0.16s ease;
-}
-
-.side-tab.buy.active {
-  color: #ffffff;
-  background: #10b981;
-}
-
-.side-tab.sell.active {
-  color: #ffffff;
-  background: #ef4444;
-}
-
-.mode-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.mode-chip {
-  padding: 3px 9px;
-  border-radius: 7px;
-  font-size: 11.5px;
-  color: var(--muted);
-  background: var(--surface-2);
-  border: 1px solid transparent;
-}
-
-.mode-chip.active {
-  color: var(--accent);
-  border-color: var(--line-strong);
-  background: var(--tint);
-  font-weight: 600;
-}
-
-.ticket-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: 13px;
-}
-
-.ticket-row label {
-  white-space: nowrap;
-  flex: none;
-}
-
-.price-input {
-  width: 132px;
-  flex: none;
-  padding: 5px 10px;
-  border-radius: 8px;
-  text-align: right;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text);
-  background: var(--surface-2);
-  border: 1px solid var(--line-strong);
-}
-
-.quick-price-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-}
-
-.qp-btn {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-  padding: 5px 8px;
-  border-radius: 8px;
-  font-size: 11px;
-  color: var(--muted);
-  background: var(--surface-2);
-  border: 1px solid var(--line);
-  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
-}
-
-.qp-btn:hover {
-  color: var(--text);
-  border-color: var(--line-strong);
-}
-
-.qp-btn.active {
-  color: var(--accent);
-  border-color: var(--accent);
-  background: var(--tint);
-}
-
-.qp-btn b {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.max-qty-chip {
-  padding: 1px 6px;
-  border-radius: 5px;
-  font-size: 10.5px;
-  font-weight: 600;
-  color: var(--accent);
-  background: var(--tint);
-  border: 1px solid var(--line-strong);
-}
-
-.ticket-total {
-  font-size: 18px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-.order-submit {
-  width: 100%;
-  min-height: 38px;
-  border-radius: 10px;
-  font-size: 13.5px;
-  font-weight: 600;
-  color: #ffffff;
-  transition: filter 0.16s ease;
-}
-
-.order-submit.buy {
-  background: #10b981;
-}
-
-.order-submit.sell {
-  background: #ef4444;
-}
-
-.order-submit:hover:not(:disabled) {
-  filter: brightness(1.08);
-}
-
-.order-submit:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.active-orders {
-  padding-top: 8px;
-  border-top: 1px solid var(--line);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.sub-head {
-  font-size: 11px;
-  color: var(--muted);
-}
-
-.order-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11.5px;
-}
-
-/* Alerts Panel */
-.panel-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.panel-head h3 {
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.panel-head small {
-  font-size: 11.5px;
-  color: var(--muted);
-}
-
-.alerts-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.alert-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: 9px;
-  background: var(--surface-2);
-  border: 1px solid var(--line);
-}
-
-.alert-row.triggered {
-  border-color: var(--accent);
-}
-
-.alert-dir {
-  font-size: 10.5px;
-  color: var(--accent);
-}
-
-.alert-done {
-  font-size: 10px;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--tint);
-  color: var(--accent);
-}
-
-.alert-channels {
-  display: flex;
-  gap: 6px;
-  margin-top: 2px;
-  font-size: 10.5px;
-  color: var(--muted);
-}
-
-.mini-link {
-  font-size: 11px;
-  color: var(--muted);
-  padding: 2px 6px;
-  border-radius: 6px;
-  background: transparent;
-  transition: color 0.14s ease, background 0.14s ease;
-}
-
-.mini-link:hover {
-  color: var(--text);
-  background: var(--surface);
-}
-
-.mini-link.accent {
-  color: var(--accent);
-}
-
-/* Recent Trades Tape */
-.tape-list {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-}
-
-.tape-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr 0.7fr;
-  align-items: center;
-  padding: 2px 4px;
-}
-
-.tape-time {
-  color: var(--muted);
-}
-
-.tape-qty {
-  text-align: right;
-  color: var(--muted);
-}
-
-/* Bottom Shelf */
-.sku-shelf-section {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin-top: 4px;
-}
-
-.shelf-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.shelf-head h2 {
-  font-size: 16px;
-  font-weight: 600;
-}
-
-.shelf-head small {
-  font-size: 12px;
-  color: var(--muted);
-}
+.side-stack { display: flex; flex-direction: column; gap: 14px; }
+.order-ticket.flashed { box-shadow: 0 0 0 2px var(--accent); }
+.side-tabs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; padding: 3px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); }
+.side-tab { padding: 6px 0; border-radius: 7px; font-size: 13px; font-weight: 600; color: var(--muted); background: transparent; }
+.side-tab.buy.active { color: #ffffff; background: #10b981; }
+.side-tab.sell.active { color: #ffffff; background: #ef4444; }
+.mode-row { display: flex; align-items: center; gap: 6px; }
+.mode-chip { padding: 3px 9px; border-radius: 7px; font-size: 11.5px; color: var(--muted); background: var(--surface); border: 1px solid transparent; }
+.mode-chip.active { color: var(--accent); border-color: var(--line-strong); background: var(--tint); font-weight: 600; }
+.ticket-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; }
+.price-input { width: 132px; padding: 5px 10px; border-radius: 8px; text-align: right; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; font-weight: 600; color: var(--text); background: var(--surface); border: 1px solid var(--line-strong); }
+.quick-price-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.qp-btn { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 5px 8px; border-radius: 8px; font-size: 11px; color: var(--muted); background: var(--surface); border: 1px solid var(--line); }
+.qp-btn.active { color: var(--accent); border-color: var(--accent); background: var(--tint); }
+.max-qty-chip { padding: 1px 6px; border-radius: 5px; font-size: 10.5px; font-weight: 600; color: var(--accent); background: var(--tint); border: 1px solid var(--line-strong); }
+.ticket-total { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.order-submit { width: 100%; min-height: 38px; border-radius: 10px; font-size: 13.5px; font-weight: 600; color: #ffffff; }
+.order-submit.buy { background: #10b981; }
+.order-submit.sell { background: #ef4444; }
+.order-submit:disabled { opacity: 0.45; cursor: not-allowed; }
+.active-orders { padding-top: 8px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+.sub-head { font-size: 11px; color: var(--muted); }
+.order-item { display: flex; align-items: center; justify-content: space-between; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; }
+.panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.panel-head small { font-size: 11.5px; color: var(--muted); }
+.alerts-list { display: flex; flex-direction: column; gap: 8px; }
+.alert-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 9px; background: var(--surface); border: 1px solid var(--line); }
+.alert-dir { font-size: 10.5px; color: var(--accent); }
+.alert-done { font-size: 10px; padding: 1px 5px; border-radius: 4px; background: var(--tint); color: var(--accent); }
+.alert-channels { display: flex; gap: 6px; margin-top: 2px; font-size: 10.5px; color: var(--muted); }
+.mini-link { font-size: 11px; color: var(--muted); padding: 2px 6px; border-radius: 6px; background: transparent; }
+.mini-link:hover { color: var(--text); background: var(--surface-2); }
 
 @media (max-width: 1040px) {
+  .buff-hero-main {
+    grid-template-columns: 1fr;
+  }
+  .buff-hero-cover {
+    max-width: 320px;
+  }
   .terminal-grid {
     grid-template-columns: 1fr;
   }

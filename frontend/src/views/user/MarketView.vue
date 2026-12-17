@@ -1,20 +1,20 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { marketKey, usePortalMarket } from '@/composables/usePortalMarket'
+import { marketKey, usePortalMarket, buildMarketHoloCard } from '@/composables/usePortalMarket'
 import { computed, provide, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PortalShell from '@/components/portal/PortalShell.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import ManageListings from '@/components/portal/ManageListings.vue'
 import CandleChart from '@/components/portal/CandleChart.vue'
-import ETokenGuide from '@/components/rewards/ETokenGuide.vue'
+import RewardCardHolographic from '@/components/rewards/RewardCardHolographic.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { marketStats } from '@/components/portal/marketStats'
-import { money, number, sum } from '@/mock/store'
+import { money, sum } from '@/mock/store'
 const { t } = useI18n()
 const market = usePortalMarket()
 provide(marketKey, market)
-const { preview, sku, code, series, asks, listed, balance, resetCard, tape: fullTape,
+const { preview, sku, code, series, asks, listed, balance, tape: fullTape,
   bars, period, pricing, skuAlerts, skuOrders, loading, busy } = market
 const route = useRoute()
 const router = useRouter()
@@ -189,30 +189,38 @@ async function buy(offer?: { id: number; price: number }) {
       <article
         v-for="a in matches"
         :key="a.id"
-        class="ticket"
+        class="market-card"
         :data-sku="sku"
         :class="{ chosen: a.id === focus }"
       >
-        <div class="line">
-          <b class="series-name">{{ series[sku].name }}</b
-          ><span class="ticket-provider">{{ series[sku].displayLabel }}</span>
+        <div class="market-card-cover">
+          <RewardCardHolographic
+            :card="buildMarketHoloCard({
+              id: a.cardId,
+              skuIndex: sku,
+              code: series[sku].code,
+              title: a.title || series[sku].name,
+              displayLabel: a.displayLabel || series[sku].displayLabel,
+              theme: a.theme || series[sku].theme,
+              cardCode: a.cardCode,
+              totalUnits: a.totalUnits || series[sku].units,
+              usedUnits: a.usedUnits,
+              expiresAt: a.expiresAt,
+              createdAt: a.createdAt,
+            })"
+          />
         </div>
-        <div>
-          <strong class="flex items-baseline gap-1.5"
-            >{{ resetCard ? t('portal.resetValue') : number(series[sku].units) }}
-            <span v-if="!resetCard">eToken</span><ETokenGuide v-if="!resetCard"
-          /></strong>
-          <small>{{ t(resetCard ? 'portal.resetValid' : 'portal.valid') }}</small>
-        </div>
-        <div class="line">
-          <span class="flex items-center gap-2"><Icon name="user" size="sm" />{{ a.seller }}</span
-          ><small>{{ t('portal.stock') }} · {{ a.qty }}</small>
-        </div>
-        <div class="line ticket-buy">
-          <h2>{{ money(a.price) }}</h2>
-          <button class="primary" :disabled="busy || !!a.own" @click="buy(a)">
-            {{ t(a.own ? 'portal.own' : 'portal.buy') }}
-          </button>
+        <div class="market-card-meta">
+          <div class="line">
+            <span class="seller-chip"><Icon name="user" size="xs" />{{ a.seller }}</span>
+            <small class="stock-tag">{{ t('portal.stock') }} · {{ a.qty }}</small>
+          </div>
+          <div class="line market-card-buy">
+            <strong class="market-card-price">{{ money(a.price) }}</strong>
+            <button class="primary" :disabled="busy || !!a.own" @click="buy(a)">
+              {{ t(a.own ? 'portal.own' : 'portal.buy') }}
+            </button>
+          </div>
         </div>
       </article>
     </div>
@@ -221,3 +229,67 @@ async function buy(offer?: { id: number; price: number }) {
     </div>
   </component>
 </template>
+
+<style scoped>
+.market-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  transition: transform 0.2s var(--ease), border-color 0.2s var(--ease), box-shadow 0.2s var(--ease);
+}
+
+.market-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--line-strong);
+  box-shadow: 0 12px 28px -18px #02061799;
+}
+
+.market-card.chosen {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--tint);
+}
+
+.market-card-cover {
+  width: 100%;
+}
+
+.market-card-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 2px;
+}
+
+.seller-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stock-tag {
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.market-card-buy {
+  align-items: center;
+}
+
+.market-card-price {
+  font-size: 20px;
+  font-weight: 700;
+  color: #f59e0b;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+</style>
