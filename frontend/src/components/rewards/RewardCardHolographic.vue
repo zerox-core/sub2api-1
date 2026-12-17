@@ -2,11 +2,12 @@
   <div ref="surface" class="reward-card aspect-[1.586/1] w-full">
     <article
       class="foil relative h-full w-full overflow-hidden text-white"
-      :class="[card.theme, { archived }]"
-      :style="tilt"
+      :class="[pattern.material.theme, { archived, compact }]"
+      :style="[pattern.cssVars, tilt]"
       :aria-label="card.title"
     >
       <div class="face absolute inset-[1.5px] overflow-hidden">
+        <div aria-hidden="true" class="pattern-cut pointer-events-none absolute inset-0" />
         <svg class="engraving absolute" viewBox="-100 -100 200 200" fill="none" stroke="currentColor" aria-hidden="true">
           <ellipse
             v-for="i in 44" :key="i" rx="96" ry="44" stroke-width=".48"
@@ -16,7 +17,13 @@
           <path d="M0 -30 Q3 -3 25 0 Q3 3 0 30 Q-3 3 -25 0 Q-3 -3 0 -30Z" fill="currentColor" />
         </svg>
         <div aria-hidden="true" class="sheen pointer-events-none absolute inset-0" />
-        <div class="details relative flex h-full flex-col justify-between">
+        <div v-if="compact" class="compact-face relative flex h-full w-full items-center justify-center">
+          <span class="compact-icon grid place-items-center bg-white/92 text-black shadow-md">
+            <ModelIcon :model="displayBadge" size="26cqw" />
+          </span>
+          <span class="compact-seed font-mono">#{{ String(pattern.seed).padStart(3, '0') }}</span>
+        </div>
+        <div v-else class="details relative flex h-full flex-col justify-between">
           <div class="flex items-center gap-[3cqw]">
             <span class="grid h-[10cqw] w-[10cqw] shrink-0 place-items-center rounded-[3cqw] bg-white/95 text-black">
               <ModelIcon :model="displayBadge" size="6.8cqw" />
@@ -81,10 +88,19 @@ import ModelIcon from '@/components/common/ModelIcon.vue'
 import Icon from '@/components/icons/Icon.vue'
 import ETokenGuide from './ETokenGuide.vue'
 import { formatDateTime } from '@/utils/format'
+import { deriveCardPattern } from './cardPatterns'
 
 const { t } = useI18n()
-const props = defineProps<{ card: ModelTokenCard }>()
+const props = defineProps<{ card: ModelTokenCard; compact?: boolean }>()
 const now = useCardClock()
+const pattern = computed(() =>
+  deriveCardPattern({
+    cardCode: props.card.card_code,
+    id: props.card.id,
+    skuCode: props.card.sku_code,
+    theme: props.card.theme,
+  }),
+)
 const models = computed(() => props.card.model_patterns?.length ? props.card.model_patterns : [t('rewardCards.allModels')])
 const displayBadge = computed(() => props.card.display_label?.trim() || models.value[0])
 const cardSerial = computed(() => {
@@ -219,6 +235,46 @@ const tilt = computed(() => {
   border-radius: 5.2cqw;
   background: radial-gradient(ellipse at 95% 32%, var(--glow), transparent 62%),
     repeating-linear-gradient(118deg, transparent 0 3px, #ffffff06 3px 4px), var(--base);
+}
+.pattern-cut {
+  background-image: var(--pat-layer);
+  background-size: var(--pat-scale, 180% 180%);
+  background-position: var(--pat-x, 50%) var(--pat-y, 50%);
+  opacity: 0.72;
+  filter: saturate(1.18);
+  transform: scale(1.06);
+}
+.compact-face {
+  padding: 6cqw;
+}
+.compact-icon {
+  width: 40cqw;
+  height: 40cqw;
+  border-radius: 12cqw;
+}
+.compact-seed {
+  position: absolute;
+  right: 7cqw;
+  bottom: 7cqw;
+  font-size: 13cqw;
+  font-weight: 700;
+  line-height: 1;
+  padding: 3cqw 5.5cqw;
+  border-radius: 4cqw;
+  color: #f8fafc;
+  background: rgba(2, 6, 23, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  letter-spacing: 0.04em;
+}
+.compact .engraving {
+  width: 110%;
+  top: -32%;
+  right: -28%;
+  opacity: 0.38;
+}
+.compact.foil {
+  animation: none;
+  box-shadow: 0 4px 14px -6px rgba(2, 6, 23, 0.75);
 }
 .engraving {
   width: 76%;

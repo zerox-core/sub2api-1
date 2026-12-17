@@ -1,295 +1,766 @@
 <script setup lang="ts">
-import { useI18n } from 'vue-i18n'
-import { marketKey, usePortalMarket, buildMarketHoloCard } from '@/composables/usePortalMarket'
 import { computed, provide, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
+import { marketKey, usePortalMarket, buildMarketHoloCard } from '@/composables/usePortalMarket'
+import * as api from '@/api/portalEcosystem'
 import PortalShell from '@/components/portal/PortalShell.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import ManageListings from '@/components/portal/ManageListings.vue'
-import CandleChart from '@/components/portal/CandleChart.vue'
 import RewardCardHolographic from '@/components/rewards/RewardCardHolographic.vue'
+import { MATERIAL_PACKS } from '@/components/rewards/cardPatterns'
 import Icon from '@/components/icons/Icon.vue'
-import { marketStats } from '@/components/portal/marketStats'
-import { money, sum } from '@/mock/store'
+import { money, number } from '@/mock/store'
+
 const { t } = useI18n()
 const market = usePortalMarket()
 provide(marketKey, market)
-const { preview, sku, code, series, asks, listed, balance, tape: fullTape,
-  bars, period, pricing, skuAlerts, skuOrders, loading, busy } = market
+const { preview, series, listed, loading } = market
 const route = useRoute()
 const router = useRouter()
 const inConsole = computed(() => Boolean(route.meta.consoleShell))
 const shellComponent = computed(() => (inConsole.value ? AppLayout : PortalShell))
 const managing = ref(false)
-const qty = ref(1)
 const search = ref('')
-const order = ref(1)
+const boardTab = ref<'hot' | 'gainers' | 'floor'>('hot')
+
+interface SkuSnapshot {
+  stock: number
+  floor: number
+  avg24h: number
+  vol24h: number
+  turnover24h: number
+  changePct: number
+  topCard?: api.MarketListing
+}
+
+const snapshots = ref<Record<string, SkuSnapshot>>({})
+
+async function loadAllSnapshots() {
+  if (preview || !series.value.length) return
+  const entries = await Promise.all(
+    series.value.map(async (s) => {
+      try {
+        const snap = await api.getOrderbook(s.code)
+        const p = snap.pricing
+        const asks = snap.asks ?? []
+        const floor = p?.floor_cents || asks[0]?.price_cents || 0
+        const vol = p?.volume_24h || 0
+        const avg = p?.vwap_24h_cents || floor
+        return [
+          s.code,
+          {
+            stock: asks.length,
+            floor,
+            avg24h: avg,
+            vol24h: vol,
+            turnover24h: vol * avg,
+            changePct: p?.change_24h_pct ?? 0,
+            topCard: asks[0],
+          } satisfies SkuSnapshot,
+        ] as const
+      } catch {
+        return [
+          s.code,
+          { stock: 0, floor: 0, avg24h: 0, vol24h: 0, turnover24h: 0, changePct: 0 } satisfies SkuSnapshot,
+        ] as const
+      }
+    }),
+  )
+  const map: Record<string, SkuSnapshot> = {}
+  for (const [k, v] of entries) map[k] = v
+  snapshots.value = map
+}
+
 watch(
-  () => route.fullPath,
+  () => series.value.map((s) => s.code).join(','),
   () => {
-    qty.value = 1
-    search.value = ''
+    void loadAllSnapshots()
   },
+  { immediate: true },
 )
-const floor = computed(() => asks.value[0]?.price)
-const focus = computed(() => Number(route.query.listing))
-const matches = computed(() =>
-  asks.value
-    .filter((a) =>
-      [series.value[a.sku]?.name ?? '', series.value[a.sku]?.code ?? '', a.seller, '#' + a.id]
-        .join(' ')
-        .toLowerCase()
-        .includes(search.value.trim().toLowerCase()),
-    )
-    .sort((a, b) => order.value * (a.price - b.price)),
-)
-const stats = computed(() => preview ? marketStats(sku.value, preview.now, preview.trades)
-  : { change: pricing.value?.change_24h_pct ?? 0, tape: fullTape.value })
 
-function onQuickOrder(payload: { side: 'buy' | 'sell'; price: number }) {
-  if (!preview) {
-    void market.submitLimit(payload.side, payload.price, 1)
-    return
-  }
-  const res = preview.placeLimitOrder(sku.value, payload.side, payload.price, 1)
-  if (!res.error) {
-    preview.notify(`已从 K 线提交${payload.side === 'buy' ? '限价买单' : '限价卖单'} ${money(payload.price)}`)
-  } else {
-    void router.push(`/market/${sku.value}`)
-  }
-}
-
-const average = computed(() => !preview ? pricing.value?.vwap_24h_cents ?? 0 :
-  Math.round(sum(stats.value.tape, (r) => r.price * r.qty) / sum(stats.value.tape, (r) => r.qty)),
+const skuCards = computed(() =>
+  series.value.map((s, idx) => {
+    const snap = snapshots.value[s.code]
+    const demoFloor = preview ? s.floor || 0 : 0
+    const floor = snap ? snap.floor : demoFloor
+    const stock = snap ? snap.stock : preview ? preview.book(idx).length : 0
+    const vol24h = snap ? snap.vol24h : 0
+    const turnover24h = snap ? snap.turnover24h : 0
+    const changePct = snap ? snap.changePct : 0
+    const isReset = preview ? idx === 2 : s.code === 'weekly_reset'
+    const topCard = snap?.topCard
+    const card = buildMarketHoloCard({
+      id: topCard?.card_id ?? idx + 1,
+      skuIndex: idx,
+      code: s.code,
+      title: s.name,
+      displayLabel: s.displayLabel || s.code,
+      theme: topCard?.theme || s.theme,
+      cardCode: topCard?.card_code || `${s.code}-001`,
+      totalUnits: s.units,
+      usedUnits: 0,
+      expiresAt: topCard?.expires_at ?? null,
+      createdAt: topCard?.created_at,
+    })
+    return {
+      idx,
+      code: s.code,
+      name: s.name,
+      displayLabel: s.displayLabel || s.code,
+      units: s.units,
+      isReset,
+      floor,
+      stock,
+      vol24h,
+      turnover24h,
+      changePct,
+      card,
+    }
+  }),
 )
-function step(delta: number) {
-  qty.value = Math.max(1, Math.trunc(Number(qty.value)) + delta)
-}
-const quote = computed(() => market.quote(qty.value))
-async function buy(offer?: { id: number; price: number }) {
-  if (await market.buy(offer ? 1 : qty.value, offer)) qty.value = 1
+
+const filteredSkus = computed(() => {
+  const q = search.value.trim().toLowerCase()
+  if (!q) return skuCards.value
+  return skuCards.value.filter((item) =>
+    `${item.name} ${item.code} ${item.displayLabel}`.toLowerCase().includes(q),
+  )
+})
+
+const marketIndex = computed(() => {
+  const list = skuCards.value
+  const totalStock = list.reduce((n, s) => n + s.stock, 0)
+  const totalVol = list.reduce((n, s) => n + s.vol24h, 0)
+  const totalTurnover = list.reduce((n, s) => n + s.turnover24h, 0)
+  const priced = list.filter((s) => s.floor > 0)
+  const lowestFloor = priced.length ? Math.min(...priced.map((s) => s.floor)) : 0
+  return {
+    skuCount: list.length,
+    totalStock,
+    totalVol,
+    totalTurnover,
+    lowestFloor,
+  }
+})
+
+const boardRows = computed(() => {
+  const list = skuCards.value.slice()
+  if (boardTab.value === 'gainers') {
+    return list.sort((a, b) => b.changePct - a.changePct).slice(0, 5)
+  }
+  if (boardTab.value === 'floor') {
+    return list
+      .filter((s) => s.floor > 0)
+      .sort((a, b) => a.floor - b.floor)
+      .slice(0, 5)
+  }
+  return list.sort((a, b) => b.vol24h - a.vol24h || b.stock - a.stock).slice(0, 5)
+})
+
+function openSku(item: { idx: number; code: string }) {
+  void router.push(`/market/${preview ? item.idx : encodeURIComponent(item.code)}`)
 }
 </script>
+
 <template>
   <component :is="shellComponent">
     <p v-if="!series.length">{{ t(loading ? 'common.loading' : 'assets.empty') }}</p>
-    <div v-else :class="inConsole ? 'asset-ui stack' : 'stack'">
-    <div class="line page-heading">
-      <div>
-        <h1>{{ t('assets.market') }}</h1>
-        <p>{{ t('portal.marketInfo') }}</p>
-      </div>
-      <button class="primary" @click="managing = true">
-        <Icon name="plus" size="sm" />{{ t('portal.sell') }} · {{ listed.length }}
-      </button>
-    </div>
-    <nav class="series-nav">
-      <RouterLink
-        v-for="(s, i) in series"
-        :key="s.code"
-        :to="{ path: route.path, query: { sku: preview ? i : s.code } }"
-        class="series-name"
-        :data-sku="i"
-        :aria-current="i === sku ? 'page' : undefined"
-        >{{ s.name }}</RouterLink
-      >
-    </nav>
-    <div class="portal-split">
-      <section class="surface stock-chart" :data-sku="sku">
-        <div class="market-stats">
-          <div>
-            <small>{{ t('assets.floor') }}</small>
-            <div class="flex flex-wrap items-center gap-3">
-              <strong>{{ floor ? money(floor) : '—' }}</strong>
-              <span class="change" :class="{ down: stats.change < 0 }"
-                >24h {{ stats.change >= 0 ? '+' : '' }}{{ stats.change.toFixed(2) }}%</span
-              >
+    <div v-else :class="inConsole ? 'asset-ui mk-landing' : 'mk-landing'">
+      <!-- Page Heading -->
+      <header class="mk-head">
+        <div>
+          <h1>{{ t('assets.market') }}</h1>
+          <p>按模型卡种浏览市场大盘与实时榜单，点击进入单品盘面查看材质包涂装与卡片 ID。</p>
+        </div>
+        <button class="primary" @click="managing = true">
+          <Icon name="plus" size="sm" />{{ t('portal.sell') }} · {{ listed.length }}
+        </button>
+      </header>
+
+      <!-- 大盘总览 + 榜单 -->
+      <section class="mk-hero-grid">
+        <div class="mk-index-panel">
+          <div class="mk-panel-label">市场大盘</div>
+          <div class="mk-kpi-grid">
+            <div class="mk-kpi">
+              <small>在售类目</small>
+              <strong>{{ marketIndex.skuCount }}</strong>
+              <span>按模型 / 卡型分类</span>
+            </div>
+            <div class="mk-kpi">
+              <small>在售卡片总量</small>
+              <strong>{{ number(marketIndex.totalStock) }}</strong>
+              <span>全部为封存满额卡</span>
+            </div>
+            <div class="mk-kpi">
+              <small>全网最低地板</small>
+              <strong class="amber">{{ marketIndex.lowestFloor ? money(marketIndex.lowestFloor) : '—' }}</strong>
+              <span>当前可直购最低价</span>
+            </div>
+            <div class="mk-kpi">
+              <small>24h 成交量 / 成交额</small>
+              <strong>{{ number(marketIndex.totalVol) }}</strong>
+              <span>约 {{ money(marketIndex.totalTurnover) }}</span>
             </div>
           </div>
-          <div>
-            <small>{{ t('portal.avg') }}</small
-            ><b>{{ money(average) }}</b>
+
+          <div class="mk-materials-bar" aria-label="材质包图鉴">
+            <span class="mat-label">涂装材质包</span>
+            <div class="mat-swatches">
+              <span
+                v-for="pack in MATERIAL_PACKS"
+                :key="pack.id"
+                class="mat-chip"
+                :title="pack.name"
+              >
+                <i :style="{ background: pack.swatch }" />
+                {{ pack.name }}
+              </span>
+            </div>
           </div>
-          <div>
-            <small>{{ t('portal.stock') }}</small
-            ><b>{{ sum(asks, (a) => a.qty) }}</b>
+        </div>
+
+        <aside class="mk-board-panel">
+          <div class="mk-board-head">
+            <span class="mk-panel-label">实时榜单</span>
+            <div class="mk-board-tabs" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                class="board-tab"
+                :class="{ active: boardTab === 'hot' }"
+                @click="boardTab = 'hot'"
+              >
+                热销
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="board-tab"
+                :class="{ active: boardTab === 'gainers' }"
+                @click="boardTab = 'gainers'"
+              >
+                涨幅
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="board-tab"
+                :class="{ active: boardTab === 'floor' }"
+                @click="boardTab = 'floor'"
+              >
+                低价
+              </button>
+            </div>
           </div>
-          <RouterLink
-            class="secondary ml-auto self-center !min-h-[32px] !px-3 !py-1 !text-xs"
-            :to="'/market/' + (preview ? sku : encodeURIComponent(code))"
-          >
-            独立盘面 ↗
-          </RouterLink>
-        </div>
-        <CandleChart
-          :tape="fullTape"
-          :bars="preview ? undefined : bars"
-          @update:period="period = $event"
-          :alerts="skuAlerts"
-          :orders="skuOrders"
-          compact
-          @quick-order="onQuickOrder"
-          @add-alert="market.addAlert"
-          @remove-alert="market.removeAlert"
-        />
-        <div class="line">
-          <small>K 线蜡烛图 · 支持 MA / BOLL / VOL / MACD / RSI</small
-          ><small>{{ series[sku].code }}</small>
-        </div>
-      </section>
-      <form class="surface sweep" @submit.prevent="buy()">
-        <div class="line">
-          <h3>{{ t('portal.sweep') }}</h3>
-          <small>{{ t('assets.paid') }} {{ money(balance) }}</small>
-        </div>
-        <div class="line">
-          <label for="sweep-qty">{{ t('portal.qty') }}</label>
-          <div class="stepper">
+
+          <div class="mk-board-list">
             <button
+              v-for="(row, rank) in boardRows"
+              :key="row.code"
               type="button"
-              :aria-label="t('portal.decrease')"
-              :disabled="qty <= 1"
-              @click="step(-1)"
+              class="board-row"
+              @click="openSku(row)"
             >
-              −
+              <span class="board-rank" :class="{ top: rank < 3 }">{{ rank + 1 }}</span>
+              <span class="board-thumb">
+                <RewardCardHolographic :card="row.card" compact />
+              </span>
+              <span class="board-name">
+                <b>{{ row.name }}</b>
+                <small>{{ row.displayLabel }} · 在售 {{ row.stock }}</small>
+              </span>
+              <span class="board-metric">
+                <strong class="amber">{{ row.floor ? money(row.floor) : '—' }}</strong>
+                <small :class="row.changePct >= 0 ? 'up' : 'down'">
+                  <template v-if="boardTab === 'hot'">24h {{ row.vol24h }} 张</template>
+                  <template v-else>{{ row.changePct >= 0 ? '+' : '' }}{{ row.changePct.toFixed(2) }}%</template>
+                </small>
+              </span>
             </button>
-            <input id="sweep-qty" v-model.number="qty" type="number" min="1" required />
-            <button type="button" :aria-label="t('portal.increase')" @click="step(1)">
-              <Icon name="plus" size="sm" />
-            </button>
+            <p v-if="!boardRows.length" class="board-empty">暂无榜单数据</p>
           </div>
-        </div>
-        <div class="line">
-          {{ t('portal.estimate')
-          }}<strong aria-live="polite">{{
-            quote.error && quote.error !== 'noFunds' ? '—' : money(quote.total)
-          }}</strong>
-        </div>
-        <button class="primary" type="submit" :disabled="busy || !!quote.error">
-          {{ quote.error ? t('portal.' + quote.error) : t('portal.pay') }}
-        </button>
-        <small>{{ t('portal.paidOnly') }}</small>
-      </form>
-    </div>
-    <div class="shelf-filter">
-      <h2>{{ t('portal.shelf') }}</h2>
-      <input
-        v-model="search"
-        type="search"
-        :aria-label="t('portal.search')"
-        :placeholder="t('portal.search')"
-      />
-      <select v-model="order" :aria-label="t('portal.sort')">
-        <option :value="1">{{ t('portal.asc') }}</option>
-        <option :value="-1">{{ t('portal.desc') }}</option>
-      </select>
-    </div>
-    <p v-if="focus && !asks.some((a) => a.id === focus)">{{ t('portal.unavailable') }}</p>
-    <div class="shelf">
-      <article
-        v-for="a in matches"
-        :key="a.id"
-        class="market-card"
-        :data-sku="sku"
-        :class="{ chosen: a.id === focus }"
-      >
-        <div class="market-card-cover">
-          <RewardCardHolographic
-            :card="buildMarketHoloCard({
-              id: a.cardId,
-              skuIndex: sku,
-              code: series[sku].code,
-              title: a.title || series[sku].name,
-              displayLabel: a.displayLabel || series[sku].displayLabel,
-              theme: a.theme || series[sku].theme,
-              cardCode: a.cardCode,
-              totalUnits: a.totalUnits || series[sku].units,
-              usedUnits: a.usedUnits,
-              expiresAt: a.expiresAt,
-              createdAt: a.createdAt,
-            })"
+        </aside>
+      </section>
+
+      <!-- 按模型 / 卡面类型罗列 -->
+      <section class="mk-catalog">
+        <div class="mk-catalog-head">
+          <div>
+            <h2>卡面分类货架</h2>
+            <p>选择对应模型卡种进入 BUFF 风格在售盘面，按材质包涂装与自定义 ID 挑选。</p>
+          </div>
+          <input
+            v-model="search"
+            type="search"
+            class="mk-search"
+            placeholder="搜索模型 / 卡种名称"
           />
         </div>
-        <div class="market-card-meta">
-          <div class="line">
-            <span class="seller-chip"><Icon name="user" size="xs" />{{ a.seller }}</span>
-            <small class="stock-tag">{{ t('portal.stock') }} · {{ a.qty }}</small>
-          </div>
-          <div class="line market-card-buy">
-            <strong class="market-card-price">{{ money(a.price) }}</strong>
-            <button class="primary" :disabled="busy || !!a.own" @click="buy(a)">
-              {{ t(a.own ? 'portal.own' : 'portal.buy') }}
-            </button>
-          </div>
+
+        <div class="mk-sku-grid">
+          <button
+            v-for="item in filteredSkus"
+            :key="item.code"
+            type="button"
+            class="sku-card"
+            @click="openSku(item)"
+          >
+            <div class="sku-card-cover">
+              <RewardCardHolographic :card="item.card" />
+            </div>
+            <div class="sku-card-body">
+              <div class="sku-card-top">
+                <strong class="sku-card-title">{{ item.name }}</strong>
+                <span class="sku-card-model">{{ item.displayLabel }}</span>
+              </div>
+              <div class="sku-card-spec">
+                <span>{{ item.isReset ? '7日消费重置卡' : `${number(Math.round(item.units / 10))} eToken` }}</span>
+                <span>在售 {{ item.stock }} 张</span>
+              </div>
+              <div class="sku-card-foot">
+                <div>
+                  <small>地板价</small>
+                  <strong class="amber">{{ item.floor ? money(item.floor) : '—' }}</strong>
+                </div>
+                <span class="sku-change" :class="item.changePct >= 0 ? 'up' : 'down'">
+                  {{ item.changePct >= 0 ? '+' : '' }}{{ item.changePct.toFixed(2) }}%
+                </span>
+              </div>
+            </div>
+          </button>
         </div>
-      </article>
-    </div>
-    <p v-if="!matches.length">{{ t('assets.empty') }}</p>
-    <ManageListings v-if="managing" @close="managing = false" />
+        <p v-if="!filteredSkus.length" class="mk-empty">没有找到匹配的卡种分类</p>
+      </section>
+
+      <ManageListings v-if="managing" @close="managing = false" />
     </div>
   </component>
 </template>
 
 <style scoped>
-.market-card {
+.mk-landing {
   display: flex;
   flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.mk-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
   gap: 12px;
-  padding: 12px;
+}
+
+.mk-head h1 {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.mk-head p {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* 大盘 + 榜单 */
+.mk-hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.95fr);
+  gap: 16px;
+  align-items: stretch;
+}
+
+.mk-index-panel,
+.mk-board-panel {
   border-radius: 16px;
+  padding: 18px 20px;
   background: var(--surface);
   border: 1px solid var(--line);
-  transition: transform 0.2s var(--ease), border-color 0.2s var(--ease), box-shadow 0.2s var(--ease);
+  min-width: 0;
 }
 
-.market-card:hover {
-  transform: translateY(-2px);
-  border-color: var(--line-strong);
-  box-shadow: 0 12px 28px -18px #02061799;
-}
-
-.market-card.chosen {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--tint);
-}
-
-.market-card-cover {
-  width: 100%;
-}
-
-.market-card-meta {
+.mk-index-panel {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 0 2px;
+  justify-content: space-between;
+  gap: 16px;
+  background:
+    radial-gradient(ellipse at 10% 10%, rgba(56, 189, 248, 0.1), transparent 52%),
+    radial-gradient(ellipse at 90% 90%, rgba(245, 158, 11, 0.08), transparent 52%),
+    var(--surface);
 }
 
-.seller-chip {
-  display: inline-flex;
+.mk-panel-label {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.mk-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.mk-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+
+.mk-kpi small {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.mk-kpi strong {
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.mk-kpi span {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.amber {
+  color: #f59e0b;
+}
+
+.up {
+  color: #10b981;
+}
+
+.down {
+  color: #ef4444;
+}
+
+/* 材质包图鉴 */
+.mk-materials-bar {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  font-size: 12.5px;
-  color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  gap: 8px 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
 }
 
-.stock-tag {
+.mat-label {
   font-size: 11.5px;
   color: var(--muted);
   white-space: nowrap;
 }
 
-.market-card-buy {
-  align-items: center;
+.mat-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
-.market-card-price {
-  font-size: 20px;
+.mat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+
+.mat-chip i {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  display: block;
+}
+
+/* 实时榜单 */
+.mk-board-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mk-board-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.mk-board-tabs {
+  display: inline-flex;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+
+.board-tab {
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  background: transparent;
+}
+
+.board-tab.active {
+  color: #ffffff;
+  background: #4776c9;
+  font-weight: 600;
+}
+
+.mk-board-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.board-row {
+  display: grid;
+  grid-template-columns: 20px 56px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 10px;
+  text-align: left;
+  background: var(--surface-2);
+  border: 1px solid transparent;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.board-row:hover {
+  border-color: var(--line-strong);
+  transform: translateX(2px);
+}
+
+.board-rank {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
   font-weight: 700;
-  color: #f59e0b;
+  color: var(--muted);
+  text-align: center;
+}
+
+.board-rank.top {
+  color: #fbbf24;
+}
+
+.board-thumb {
+  width: 56px;
+  display: block;
+}
+
+.board-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.board-name b {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.board-name small {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.board-metric {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
+}
+
+.board-metric strong {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.board-metric small {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+}
+
+.board-empty {
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--muted);
+  padding: 20px 0;
+}
+
+/* 卡面分类货架 */
+.mk-catalog {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.mk-catalog-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.mk-catalog-head h2 {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.mk-catalog-head p {
+  font-size: 12.5px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.mk-search {
+  height: 36px;
+  width: 220px;
+  padding: 0 12px;
+  border-radius: 9px;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.mk-sku-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(276px, 1fr));
+  gap: 16px;
+}
+
+.sku-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 16px;
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  transition: transform 0.2s var(--ease), border-color 0.2s var(--ease), box-shadow 0.2s var(--ease);
+}
+
+.sku-card:hover {
+  transform: translateY(-3px);
+  border-color: var(--line-strong);
+  box-shadow: 0 16px 32px -20px rgba(2, 6, 23, 0.72);
+}
+
+.sku-card-cover {
+  width: 100%;
+}
+
+.sku-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 2px;
+}
+
+.sku-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sku-card-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sku-card-model {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  color: var(--muted);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.sku-card-spec {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.sku-card-foot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.sku-card-foot small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.sku-card-foot strong {
+  font-size: 20px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.sku-change {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.mk-empty {
+  text-align: center;
+  padding: 36px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+@media (max-width: 980px) {
+  .mk-hero-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .mk-kpi-grid {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

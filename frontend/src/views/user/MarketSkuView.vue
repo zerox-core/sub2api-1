@@ -9,6 +9,12 @@ import PortalShell from '@/components/portal/PortalShell.vue'
 import CandleChart from '@/components/portal/CandleChart.vue'
 import ManageListings from '@/components/portal/ManageListings.vue'
 import RewardCardHolographic from '@/components/rewards/RewardCardHolographic.vue'
+import {
+  MATERIAL_PACKS,
+  classifyCardId,
+  deriveCardPattern,
+  type CardIdKind,
+} from '@/components/rewards/cardPatterns'
 import Icon from '@/components/icons/Icon.vue'
 
 const { t } = useI18n()
@@ -25,9 +31,28 @@ const activeTab = ref<PanelTab>('listings')
 
 // Listing Filter / Sort (BUFF-style toolbar)
 const filterText = ref('')
+const filterMaterial = ref('')
+const filterIdKind = ref<'' | CardIdKind>('')
 const minPriceInput = ref('')
 const maxPriceInput = ref('')
-const sortBy = ref<'price_asc' | 'price_desc' | 'newest'>('price_asc')
+const sortBy = ref<'price_asc' | 'price_desc' | 'newest' | 'seed_asc'>('price_asc')
+
+const decoratedAsks = computed(() =>
+  asks.value.map((a) => {
+    const pattern = deriveCardPattern({
+      cardCode: a.cardCode || `#${a.id}`,
+      id: a.cardId,
+      skuCode: currentSeries.value?.code ?? '',
+      theme: a.theme || currentSeries.value?.theme,
+    })
+    const idMeta = classifyCardId(a.cardCode || '')
+    return {
+      ...a,
+      pattern,
+      idMeta,
+    }
+  }),
+)
 
 const filteredAsks = computed(() => {
   const q = filterText.value.trim().toLowerCase()
@@ -38,10 +63,12 @@ const filteredAsks = computed(() => {
     ? Math.max(0, cents(Number(maxPriceInput.value)))
     : null
 
-  return asks.value
+  return decoratedAsks.value
     .filter((a) => {
+      if (filterMaterial.value && a.pattern.material.id !== filterMaterial.value) return false
+      if (filterIdKind.value && a.idMeta.kind !== filterIdKind.value) return false
       if (q) {
-        const hay = `${a.seller} ${a.cardCode} ${a.title} ${a.displayLabel} #${a.id}`.toLowerCase()
+        const hay = `${a.seller} ${a.cardCode} ${a.title} ${a.displayLabel} ${a.pattern.material.name} ${a.pattern.seedLabel} ${a.idMeta.kindLabel} #${a.id}`.toLowerCase()
         if (!hay.includes(q)) return false
       }
       if (minCents != null && a.price < minCents) return false
@@ -52,12 +79,15 @@ const filteredAsks = computed(() => {
     .sort((a, b) => {
       if (sortBy.value === 'price_desc') return b.price - a.price
       if (sortBy.value === 'newest') return Date.parse(b.createdAt || '') - Date.parse(a.createdAt || '')
+      if (sortBy.value === 'seed_asc') return a.pattern.seed - b.pattern.seed
       return a.price - b.price
     })
 })
 
 function resetFilters() {
   filterText.value = ''
+  filterMaterial.value = ''
+  filterIdKind.value = ''
   minPriceInput.value = ''
   maxPriceInput.value = ''
   sortBy.value = 'price_asc'
@@ -141,16 +171,15 @@ function buildRowHoloCard(a: (typeof asks.value)[number]) {
   })
 }
 
-function remainingInfo(a: (typeof asks.value)[number]) {
-  const totalUnits = Math.max(1, a.totalUnits || currentSeries.value?.units || 1)
-  const remUnits = Math.max(0, totalUnits - (a.usedUnits || 0))
-  const pct = Math.max(0, Math.min(100, (remUnits / totalUnits) * 100))
-  return {
-    totalEtoken: Math.round(totalUnits / 10),
-    remEtoken: Math.round(remUnits / 10),
-    pct,
-  }
-}
+const heroPattern = computed(() => {
+  if (!heroHoloCard.value) return null
+  return deriveCardPattern({
+    cardCode: heroHoloCard.value.card_code,
+    id: heroHoloCard.value.id,
+    skuCode: heroHoloCard.value.sku_code,
+    theme: heroHoloCard.value.theme,
+  })
+})
 
 // Dual Orderbook (Bid 1..6 + Ask 1..6) inside Chart Tab
 const bidDepth = computed(() => {
@@ -362,6 +391,13 @@ function sellerInitial(name: string): string {
                   <span>适用：<b>{{ currentSeries.displayLabel }}</b></span>
                   <span class="tag-sep">|</span>
                   <span>在售：<b>{{ totalStock }}</b> 张</span>
+                  <template v-if="heroPattern">
+                    <span class="tag-sep">|</span>
+                    <span class="inline-flex items-center gap-1.5">
+                      <i class="mat-dot" :style="{ background: heroPattern.material.swatch }" />
+                      <b>{{ heroPattern.material.name }}</b> · {{ heroPattern.seedLabel }}
+                    </span>
+                  </template>
                 </div>
               </div>
               <div class="buff-hero-meta-right">
@@ -489,7 +525,7 @@ function sellerInitial(name: string): string {
           </div>
         </div>
 
-        <!-- TAB 1: 当前在售 (BUFF-style Listing Table) -->
+        <!-- TAB 1: 当前在售 (BUFF-style Listing Table: Material Coating + Custom ID) -->
         <div v-if="activeTab === 'listings'" class="buff-tab-body">
           <div class="buff-filter-bar">
             <div class="filter-left">
@@ -497,8 +533,21 @@ function sellerInitial(name: string): string {
                 v-model="filterText"
                 type="search"
                 class="filter-input search"
-                placeholder="搜索卖家 / 卡号 / 名称"
+                placeholder="搜索卖家 / 卡号 / 模板 / 材质"
               />
+              <select v-model="filterMaterial" class="filter-select" aria-label="材质筛选">
+                <option value="">全部材质</option>
+                <option v-for="pack in MATERIAL_PACKS" :key="pack.id" :value="pack.id">
+                  {{ pack.name }}
+                </option>
+              </select>
+              <select v-model="filterIdKind" class="filter-select" aria-label="ID 类型筛选">
+                <option value="">全部 ID</option>
+                <option value="numeric">纯数字</option>
+                <option value="alpha">纯英文</option>
+                <option value="mixed">混合</option>
+                <option value="chinese">中文</option>
+              </select>
               <div class="price-range">
                 <input
                   v-model="minPriceInput"
@@ -519,7 +568,7 @@ function sellerInitial(name: string): string {
                 />
               </div>
               <button
-                v-if="filterText || minPriceInput || maxPriceInput"
+                v-if="filterText || filterMaterial || filterIdKind || minPriceInput || maxPriceInput"
                 type="button"
                 class="filter-reset"
                 @click="resetFilters"
@@ -531,6 +580,7 @@ function sellerInitial(name: string): string {
               <select v-model="sortBy" class="filter-select" aria-label="排序方式">
                 <option value="price_asc">价格最低优先</option>
                 <option value="price_desc">价格最高优先</option>
+                <option value="seed_asc">模板编号升序</option>
                 <option value="newest">最新上架</option>
               </select>
             </div>
@@ -540,8 +590,8 @@ function sellerInitial(name: string): string {
             <table class="buff-table">
               <thead>
                 <tr>
-                  <th class="col-item">物品</th>
-                  <th class="col-wear">面额 / 剩余额度</th>
+                  <th class="col-item">物品 / 卡片 ID</th>
+                  <th class="col-wear">封面涂装 / 模板</th>
                   <th class="col-seller">卖家</th>
                   <th class="col-price">价格</th>
                   <th class="col-action">操作</th>
@@ -552,31 +602,34 @@ function sellerInitial(name: string): string {
                   <td class="col-item">
                     <div class="item-cell">
                       <div class="item-thumb">
-                        <RewardCardHolographic :card="buildRowHoloCard(a)" />
+                        <RewardCardHolographic :card="buildRowHoloCard(a)" compact />
                       </div>
                       <div class="item-meta">
                         <b class="item-title">{{ a.title || currentSeries.name }}</b>
-                        <span class="item-code">{{ a.cardCode || `#${a.id}` }}</span>
+                        <div class="item-id-row">
+                          <span class="item-code">{{ a.cardCode || `#${a.id}` }}</span>
+                          <span class="id-kind-pill" :class="a.idMeta.kind">{{ a.idMeta.kindLabel }}</span>
+                          <span
+                            v-for="badge in a.idMeta.badges"
+                            :key="badge"
+                            class="id-special-pill"
+                          >
+                            {{ badge }}
+                          </span>
+                        </div>
                       </div>
                     </div>
                   </td>
                   <td class="col-wear">
-                    <div class="wear-cell">
-                      <div class="wear-text">
-                        <template v-if="resetCard">
-                          7日消费重置卡 · 封存全新
-                        </template>
-                        <template v-else>
-                          剩余 <b>{{ number(remainingInfo(a).remEtoken) }}</b> / {{ number(remainingInfo(a).totalEtoken) }} eToken
-                          <span class="wear-pct">{{ remainingInfo(a).pct.toFixed(0) }}%</span>
-                        </template>
+                    <div class="pattern-cell">
+                      <div class="pattern-top">
+                        <i class="mat-dot lg" :style="{ background: a.pattern.material.swatch }" />
+                        <b class="pattern-name">{{ a.pattern.material.name }}</b>
+                        <span class="seed-pill">{{ a.pattern.seedLabel }}</span>
                       </div>
-                      <div class="wear-bar-track" aria-hidden="true">
-                        <div class="wear-bar-gradient" />
-                        <span
-                          class="wear-pointer"
-                          :style="{ left: `${Math.max(2, Math.min(98, 100 - remainingInfo(a).pct))}%` }"
-                        />
+                      <div class="pattern-sub">
+                        <span class="sealed-tag">封存满额</span>
+                        <span>{{ resetCard ? '7日消费重置卡' : `${number(Math.round((a.totalUnits || currentSeries.units) / 10))} eToken` }}</span>
                       </div>
                     </div>
                   </td>
@@ -980,6 +1033,9 @@ function sellerInitial(name: string): string {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .buff-breadcrumb {
@@ -1237,6 +1293,9 @@ function sellerInitial(name: string): string {
   background: var(--surface);
   border: 1px solid var(--line);
   overflow: hidden;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .buff-tabs-bar {
@@ -1244,26 +1303,30 @@ function sellerInitial(name: string): string {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 0 18px;
+  gap: 8px 12px;
+  padding: 0 16px;
   background: #141c2f;
   border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .buff-tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 2px;
+  min-width: 0;
 }
 
 .buff-tab {
   position: relative;
-  padding: 13px 16px;
-  font-size: 13.5px;
+  padding: 12px 14px;
+  font-size: 13px;
   font-weight: 500;
   color: #94a3b8;
   background: transparent;
   transition: color 0.16s ease;
+  white-space: nowrap;
 }
 
 .buff-tab:hover {
@@ -1368,7 +1431,9 @@ function sellerInitial(name: string): string {
 /* BUFF-style Listing Table */
 .buff-table-wrap {
   width: 100%;
+  max-width: 100%;
   overflow-x: auto;
+  box-sizing: border-box;
 }
 
 .buff-table {
@@ -1382,7 +1447,7 @@ function sellerInitial(name: string): string {
   font-size: 12px;
   font-weight: 500;
   color: var(--muted);
-  padding: 10px 12px;
+  padding: 10px 10px;
   border-bottom: 1px solid var(--line);
   white-space: nowrap;
 }
@@ -1397,25 +1462,26 @@ function sellerInitial(name: string): string {
 }
 
 .buff-table td {
-  padding: 12px;
+  padding: 11px 10px;
   vertical-align: middle;
 }
 
 .item-cell {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 11px;
+  min-width: 0;
 }
 
 .item-thumb {
-  width: 112px;
+  width: 88px;
   flex: none;
 }
 
 .item-meta {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -1424,62 +1490,119 @@ function sellerInitial(name: string): string {
   font-weight: 600;
   color: var(--text);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.item-id-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
 }
 
 .item-code {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--muted);
 }
 
-/* Wear-style Remaining Quota Bar */
-.wear-cell {
+.id-kind-pill {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  color: #cbd5e1;
+  background: rgba(148, 163, 184, 0.14);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.id-kind-pill.numeric {
+  color: #7dd3fc;
+  background: rgba(14, 165, 233, 0.14);
+  border-color: rgba(14, 165, 233, 0.28);
+}
+
+.id-kind-pill.alpha {
+  color: #c4b5fd;
+  background: rgba(139, 92, 246, 0.14);
+  border-color: rgba(139, 92, 246, 0.28);
+}
+
+.id-kind-pill.chinese {
+  color: #fda4af;
+  background: rgba(244, 63, 94, 0.14);
+  border-color: rgba(244, 63, 94, 0.28);
+}
+
+.id-special-pill {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.18);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+}
+
+/* Material Coating / Pattern Seed Cell */
+.mat-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  display: inline-block;
+  flex: none;
+}
+
+.mat-dot.lg {
+  width: 11px;
+  height: 11px;
+}
+
+.pattern-cell {
   display: flex;
   flex-direction: column;
+  gap: 4px;
+  min-width: 165px;
+}
+
+.pattern-top {
+  display: flex;
+  align-items: center;
   gap: 6px;
-  min-width: 185px;
-  max-width: 260px;
 }
 
-.wear-text {
-  font-size: 12px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.wear-text b {
+.pattern-name {
+  font-size: 13px;
+  font-weight: 600;
   color: var(--text);
 }
 
-.wear-pct {
-  margin-left: 6px;
+.seed-pill {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
-  color: #10b981;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 5px;
+  color: var(--accent);
+  background: var(--tint);
+  border: 1px solid var(--line-strong);
 }
 
-.wear-bar-track {
-  position: relative;
-  height: 5px;
-  border-radius: 999px;
-  overflow: visible;
+.pattern-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--muted);
 }
 
-.wear-bar-gradient {
-  height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #10b981 0%, #84cc16 32%, #f59e0b 68%, #ef4444 100%);
-}
-
-.wear-pointer {
-  position: absolute;
-  top: -3px;
-  width: 0;
-  height: 0;
-  transform: translateX(-50%);
-  border-left: 4px solid transparent;
-  border-right: 4px solid transparent;
-  border-top: 5px solid var(--text);
+.sealed-tag {
+  font-size: 10.5px;
+  padding: 0 5px;
+  border-radius: 4px;
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.28);
 }
 
 /* Seller Cell */
