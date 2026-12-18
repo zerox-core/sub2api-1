@@ -17,9 +17,9 @@
           <path d="M0 -30 Q3 -3 25 0 Q3 3 0 30 Q-3 3 -25 0 Q-3 -3 0 -30Z" fill="currentColor" />
         </svg>
         <div aria-hidden="true" class="sheen pointer-events-none absolute inset-0" />
-        <div v-if="compact" class="compact-face relative flex h-full w-full items-center justify-center">
+        <div v-if="compact" class="compact-face relative flex h-full w-full items-start justify-start">
           <span class="compact-icon grid place-items-center bg-white/92 text-black shadow-md">
-            <ModelIcon :model="displayBadge" size="26cqw" />
+            <ModelIcon :model="displayBadge" size="18cqw" />
           </span>
           <span class="compact-seed font-mono">#{{ String(pattern.seed).padStart(3, '0') }}</span>
         </div>
@@ -135,11 +135,12 @@ const { elementX, elementY, elementWidth, elementHeight, isOutside } = useMouseI
 const tilt = computed(() => {
   if (archived.value || reducedMotion.value === 'reduce' || isOutside.value ||
       !elementWidth.value || !elementHeight.value) return {}
+  if (typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches) return {}
   const x = elementX.value / elementWidth.value
   const y = elementY.value / elementHeight.value
   return {
-    '--rx': `${(0.5 - y) * 15}deg`,
-    '--ry': `${(x - 0.5) * 20}deg`,
+    '--rx': `${(0.5 - y) * 3.5}deg`,
+    '--ry': `${(x - 0.5) * 4}deg`,
     '--x': `${x * 100}%`,
     '--y': `${y * 100}%`
   }
@@ -147,11 +148,6 @@ const tilt = computed(() => {
 </script>
 
 <style scoped>
-@property --reward-angle {
-  syntax: '<angle>';
-  inherits: false;
-  initial-value: 35deg;
-}
 .reward-card {
   container-type: inline-size;
 }
@@ -161,11 +157,16 @@ const tilt = computed(() => {
   --metal: #ffda87;
   --edge: #fff6ce;
   border-radius: 5.5cqw;
-  background: conic-gradient(from var(--reward-angle, 35deg), var(--metal), var(--base) 23%, white 34%, var(--metal) 47%, var(--base) 75%, var(--edge), var(--metal));
-  box-shadow: 0 3cqw 5cqw -2.8cqw #02061780;
-  transform: perspective(1000px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
-  transition: transform 180ms ease-out;
-  animation: reward-orbit 9s linear infinite;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--metal) 52%, transparent) 0%,
+    rgba(255, 255, 255, 0.14) 38%,
+    rgba(255, 255, 255, 0.05) 68%,
+    color-mix(in srgb, var(--edge) 38%, transparent) 100%
+  );
+  box-shadow: 0 2.4cqw 4.2cqw -2.4cqw #02061799;
+  transform: perspective(1100px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .holo-prism {
   --base: #181336;
@@ -245,21 +246,21 @@ const tilt = computed(() => {
   transform: scale(1.06);
 }
 .compact-face {
-  padding: 6cqw;
+  padding: 9cqw;
 }
 .compact-icon {
-  width: 40cqw;
-  height: 40cqw;
-  border-radius: 12cqw;
+  width: 28cqw;
+  height: 28cqw;
+  border-radius: 8cqw;
 }
 .compact-seed {
   position: absolute;
-  right: 7cqw;
-  bottom: 7cqw;
-  font-size: 13cqw;
+  right: 8cqw;
+  bottom: 8cqw;
+  font-size: 11cqw;
   font-weight: 700;
   line-height: 1;
-  padding: 3cqw 5.5cqw;
+  padding: 2.5cqw 5cqw;
   border-radius: 4cqw;
   color: #f8fafc;
   background: rgba(2, 6, 23, 0.72);
@@ -288,8 +289,8 @@ const tilt = computed(() => {
     linear-gradient(119deg, transparent 32%, var(--edge), #7760ed, var(--metal), transparent 65%);
   background-size: 100% 100%, 215% 100%;
   background-position: center, var(--x, 14%) center;
-  mix-blend-mode: color-dodge;
-  opacity: 0.26;
+  mix-blend-mode: soft-light;
+  opacity: 0.14;
 }
 .details {
   padding: 5cqw 6cqw;

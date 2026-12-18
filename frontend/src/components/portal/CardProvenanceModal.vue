@@ -19,6 +19,7 @@ const loading = ref(false)
 const errorMsg = ref('')
 const data = ref<api.CardProvenance | null>(null)
 const inputCode = ref('')
+const isMockMode = import.meta.env.VITE_MOCK_API === '1'
 
 const holoCard = computed(() => {
   if (!data.value) return null
@@ -89,6 +90,34 @@ async function fetchCode(code: string) {
   loading.value = true
   errorMsg.value = ''
   data.value = null
+  if (isMockMode) {
+    const now = new Date().toISOString()
+    data.value = {
+      card_id: 901,
+      card_code: cleaned,
+      sku_code: 'GPT-6-LUNA-200K',
+      title: 'GPT-6 Luna 畅用卡 200K',
+      display_label: 'gpt-6-luna',
+      theme: 'aurora-nebula',
+      total_units: 2000000,
+      status: 'sealed',
+      source: 'gacha_draw',
+      issuer_name: '星河抽卡机',
+      recipient_name: 'K***7',
+      created_at: now,
+      events: [
+        {
+          event_type: 'issued',
+          actor: '星河抽卡机',
+          target: 'K***7',
+          detail: '抽卡机开出 GPT-6 Luna 畅用卡 200K（GPT-6-LUNA-200K）',
+          created_at: now,
+        },
+      ],
+    }
+    loading.value = false
+    return
+  }
   try {
     data.value = await api.cardProvenance(cleaned)
   } catch {

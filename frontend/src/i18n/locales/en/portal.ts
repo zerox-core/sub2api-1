@@ -11,7 +11,7 @@ export default {
   backMarket: 'Back to market',
   breadcrumb: 'Breadcrumb',
   overview: '{cards} active cards · {pending} pending',
-  paidHint: 'Trading and withdrawals',
+  paidHint: 'For trading & API calls',
   bonusHint: 'Applied first to API calls',
   cap: 'Limit per card {amount}',
   keys: '{count} active keys',

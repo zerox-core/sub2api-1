@@ -24,7 +24,7 @@ const router = useRouter()
 const inConsole = computed(() => Boolean(route.meta.consoleShell))
 const shellComponent = computed(() => (inConsole.value ? AppLayout : PortalShell))
 const managing = ref(false)
-const gachaOpen = ref(false)
+const gachaOpen = ref(route.query.gacha === '1')
 const provenanceOpen = ref(false)
 const provenanceCode = ref('')
 const broadcastBarRef = ref<InstanceType<typeof MarketBroadcastBar> | null>(null)
@@ -181,8 +181,9 @@ const boardRows = computed(() => {
   return list.sort((a, b) => b.vol24h - a.vol24h || b.stock - a.stock).slice(0, 5)
 })
 
-function openSku(item: { idx: number; code: string }) {
-  void router.push(`/market/${preview ? item.idx : encodeURIComponent(item.code)}`)
+function openSku(item: { idx: number; code: string }, side?: 'buy' | 'sell') {
+  const path = `/market/${preview ? item.idx : encodeURIComponent(item.code)}`
+  void router.push(side ? { path, query: { side } } : path)
 }
 </script>
 
@@ -201,13 +202,52 @@ function openSku(item: { idx: number; code: string }) {
         </div>
         <div class="mk-head-actions">
           <button class="mk-gacha-btn" @click="gachaOpen = true">
-            <Icon name="sparkles" size="sm" />抽卡开箱
+            <Icon name="sparkles" size="sm" />开卡包 · $0.25
           </button>
           <button class="primary" @click="managing = true">
             <Icon name="plus" size="sm" />{{ t('portal.sell') }} · {{ listed.length }}
           </button>
         </div>
       </header>
+
+      <!-- 卡包开箱入口（克制实品货架风格） -->
+      <section
+        class="mk-unbox-banner"
+        role="button"
+        tabindex="0"
+        @click="gachaOpen = true"
+        @keydown.enter="gachaOpen = true"
+      >
+        <div class="ub-copy">
+          <div class="ub-title-row">
+            <h2>GPT-6 Luna 卡包</h2>
+            <span class="ub-price mono">$0.25 / 包</span>
+          </div>
+          <p>每包开出 1 张满额封存卡（随机涂装与独立卡号），可直接激活自用或转手挂单。</p>
+          <div class="ub-odds-strip mono">
+            <span><i style="background:#94a3b8" />100K · 55%</span>
+            <span><i style="background:#60a5fa" />200K · 28%</span>
+            <span><i style="background:#c084fc" />500K · 12%</span>
+            <span><i style="background:#f59e0b" />1M · 5%</span>
+          </div>
+          <div class="ub-cta-row">
+            <button type="button" class="ub-cta" @click.stop="gachaOpen = true">
+              开一包 · $0.25
+            </button>
+            <span class="ub-meta">支持单包手撕与五连开包</span>
+          </div>
+        </div>
+        <div v-if="skuCards.length" class="ub-fan" aria-hidden="true">
+          <div
+            v-for="(item, idx) in skuCards.slice(0, 3)"
+            :key="item.code"
+            class="ub-fan-card"
+            :class="`pos-${idx}`"
+          >
+            <RewardCardHolographic :card="item.card" />
+          </div>
+        </div>
+      </section>
 
       <!-- 大盘总览 + 榜单 -->
       <section class="mk-hero-grid">
@@ -331,12 +371,14 @@ function openSku(item: { idx: number; code: string }) {
         </div>
 
         <div class="mk-sku-grid">
-          <button
+          <div
             v-for="item in filteredSkus"
             :key="item.code"
-            type="button"
+            role="button"
+            tabindex="0"
             class="sku-card"
             @click="openSku(item)"
+            @keydown.enter="openSku(item)"
           >
             <div class="sku-card-cover">
               <RewardCardHolographic :card="item.card" />
@@ -359,8 +401,16 @@ function openSku(item: { idx: number; code: string }) {
                   {{ item.changePct >= 0 ? '+' : '' }}{{ item.changePct.toFixed(2) }}%
                 </span>
               </div>
+              <div class="sku-quick-actions">
+                <button type="button" class="qa-btn is-buy" @click.stop="openSku(item, 'buy')">
+                  买入
+                </button>
+                <button type="button" class="qa-btn is-sell" @click.stop="openSku(item, 'sell')">
+                  卖出
+                </button>
+              </div>
             </div>
-          </button>
+          </div>
         </div>
         <p v-if="!filteredSkus.length" class="mk-empty">没有找到匹配的卡种分类</p>
       </section>
@@ -378,6 +428,11 @@ function openSku(item: { idx: number; code: string }) {
 </template>
 
 <style scoped>
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
 .mk-head-actions {
   display: inline-flex;
   align-items: center;
@@ -389,21 +444,215 @@ function openSku(item: { idx: number; code: string }) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 0 14px;
-  height: 36px;
+  padding: 0 16px;
+  height: 38px;
   border-radius: 10px;
-  border: 1px solid rgba(168, 85, 247, 0.45);
-  background: linear-gradient(90deg, rgba(139, 92, 246, 0.25), rgba(14, 165, 233, 0.25));
-  color: #f3e8ff;
-  font-size: 13px;
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  background: linear-gradient(180deg, #272216 0%, #19150d 100%);
+  color: #fde68a;
+  font-size: 13.5px;
   font-weight: 700;
   cursor: pointer;
-  transition: transform 0.12s ease, border-color 0.15s ease;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
 }
 
 .mk-gacha-btn:hover {
-  border-color: rgba(192, 132, 252, 0.8);
+  border-color: #f59e0b;
+  background: linear-gradient(180deg, #352d1a 0%, #221c10 100%);
   transform: translateY(-1px);
+}
+
+.mk-unbox-banner {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 360px;
+  gap: 24px;
+  align-items: center;
+  padding: 20px 24px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  cursor: pointer;
+  overflow: hidden;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.mk-unbox-banner:hover {
+  border-color: var(--line-strong);
+  background: color-mix(in srgb, var(--surface) 92%, #ffffff 3%);
+}
+
+.ub-title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+
+.ub-copy h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: -0.015em;
+}
+
+.ub-price {
+  font-size: 14px;
+  font-weight: 700;
+  color: #f59e0b;
+}
+
+.ub-copy p {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+  max-width: 560px;
+}
+
+.ub-odds-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.ub-odds-strip span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+
+.ub-odds-strip i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.ub-cta-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ub-cta {
+  height: 36px;
+  padding: 0 18px;
+  border-radius: 9px;
+  border: 0;
+  background: #f3f4f6;
+  color: #111827;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+
+.ub-cta:hover {
+  background: #ffffff;
+}
+
+.ub-meta {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.ub-fan {
+  position: relative;
+  height: 132px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ub-fan-card {
+  position: absolute;
+  width: 196px;
+  pointer-events: none;
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+  filter: drop-shadow(0 14px 24px rgba(0, 0, 0, 0.55));
+}
+
+.ub-fan-card.pos-0 {
+  transform: translateX(-64px) rotate(-10deg) scale(0.92);
+  z-index: 1;
+}
+
+.ub-fan-card.pos-1 {
+  transform: translateY(-4px) scale(1);
+  z-index: 3;
+}
+
+.ub-fan-card.pos-2 {
+  transform: translateX(64px) rotate(10deg) scale(0.92);
+  z-index: 2;
+}
+
+.mk-unbox-banner:hover .ub-fan-card.pos-0 {
+  transform: translateX(-76px) rotate(-13deg) scale(0.94);
+}
+
+.mk-unbox-banner:hover .ub-fan-card.pos-2 {
+  transform: translateX(76px) rotate(13deg) scale(0.94);
+}
+
+@media (max-width: 860px) {
+  .mk-unbox-banner {
+    grid-template-columns: 1fr;
+  }
+  .ub-fan {
+    display: none;
+  }
+}
+
+.sku-quick-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+  margin-top: 8px;
+}
+
+.qa-btn {
+  height: 32px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.qa-btn.is-buy {
+  background: rgba(37, 99, 235, 0.16);
+  border-color: rgba(59, 130, 246, 0.4);
+  color: #bfdbfe;
+}
+
+.qa-btn.is-buy:hover {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.qa-btn.is-sell {
+  background: rgba(217, 119, 6, 0.15);
+  border-color: rgba(245, 158, 11, 0.4);
+  color: #fde68a;
+}
+
+.qa-btn.is-sell:hover {
+  background: #d97706;
+  color: #111827;
 }
 .mk-landing {
   display: flex;

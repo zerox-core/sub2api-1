@@ -10,8 +10,58 @@ const emit = defineEmits<{
 const items = ref<api.MarketBroadcast[]>([])
 const loading = ref(false)
 const queryCode = ref('')
+const isMockMode = import.meta.env.VITE_MOCK_API === '1'
+
+const MOCK_BROADCASTS: api.MarketBroadcast[] = [
+  {
+    id: 901,
+    event_type: 'admin_grant',
+    card_id: 901,
+    card_code: 'NOVA-888',
+    sku_code: 'GPT-6-LUNA-200K',
+    title: 'GPT-6 Luna 畅用卡 200K',
+    display_label: 'gpt-6-luna',
+    theme: 'obsidian-gold',
+    total_units: 2000000,
+    actor_name: 'A***n',
+    recipient_name: 'K***7',
+    created_at: new Date().toISOString(),
+  },
+  {
+    id: 902,
+    event_type: 'gacha_draw',
+    card_id: 902,
+    card_code: '星河01',
+    sku_code: 'GPT-6-LUNA-1M',
+    title: 'GPT-6 Luna 典藏卡 1M',
+    display_label: 'gpt-6-luna',
+    theme: 'aurora-nebula',
+    total_units: 10000000,
+    actor_name: '星河抽卡机',
+    recipient_name: '摸***猫',
+    created_at: new Date().toISOString(),
+  },
+  {
+    id: 903,
+    event_type: 'gacha_draw',
+    card_id: 903,
+    card_code: '8888',
+    sku_code: 'GPT-6-LUNA-500K',
+    title: 'GPT-6 Luna 进阶卡 500K',
+    display_label: 'gpt-6-luna',
+    theme: 'crimson-velvet',
+    total_units: 5000000,
+    actor_name: '星河抽卡机',
+    recipient_name: '小***水',
+    created_at: new Date().toISOString(),
+  },
+]
 
 async function load() {
+  if (isMockMode) {
+    items.value = MOCK_BROADCASTS
+    return
+  }
   loading.value = true
   try {
     const res = await api.marketBroadcasts(20)

@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
-import { usePreviewStore, money, cap, day, number, series, sum, cents } from '@/mock/store'
+import { usePreviewStore, money, day, number, series, sum, cents } from '@/mock/store'
 import { useAppStore, useAuthStore } from '@/stores'
 import * as portalApi from '@/api/portalEcosystem'
 import { keysAPI } from '@/api/keys'
@@ -35,15 +35,6 @@ const displayPaidCents = computed(() =>
 )
 const displayBonusCents = computed(() =>
   isMock ? p.user.bonus_balance : cents(wallet.value?.bonus_balance ?? 0),
-)
-const displayWeeklyEligible = computed(() =>
-  isMock ? p.eligible : wallet.value?.weekly_eligible_cents ?? 0,
-)
-const displayWeeklyRebate = computed(() =>
-  isMock ? p.rebate : wallet.value?.weekly_rebate_cents ?? 0,
-)
-const displayWeeklyCap = computed(() =>
-  isMock ? cap : Math.max(1, wallet.value?.weekly_cap_cents ?? cap),
 )
 const activeCardCount = computed(() =>
   isMock ? p.active.length : social.cards.value.filter((c) => c.status === 'active').length,
@@ -165,6 +156,7 @@ const todayStart = computed(() => {
 const todayCalls = computed(() => p.calls.filter((c) => c.time >= todayStart.value))
 const todayCost = computed(() => sum(todayCalls.value, (c) => c.paid + c.bonus))
 const weekTokens = computed(() => sum(p.week, (c) => c.tokens))
+const weekSpendCents = computed(() => sum(p.week, (c) => c.paid + c.bonus))
 const weekCardCovered = computed(() => p.week.filter((c) => c.paid === 0 && c.bonus === 0).length)
 const usageBars = computed(() => {
   const days = Array.from({ length: 7 }, (_, i) => {
@@ -495,35 +487,46 @@ onBeforeUnmount(() => {
               </button>
             </div>
           </div>
-          <div class="balances">
-            <div>
-              <div><Icon name="creditCard" size="sm" />{{ t('assets.paid') }}</div>
+          <div class="wallet-balances-grid">
+            <div class="wb-item is-primary">
+              <div class="wb-label"><Icon name="creditCard" size="sm" />{{ t('assets.paid') }}</div>
               <strong>{{ money(displayPaidCents) }}</strong>
               <small>{{ t('portal.paidHint') }}</small>
             </div>
-            <div>
-              <div><Icon name="gift" size="sm" />{{ t('assets.bonus') }}</div>
+            <div class="wb-item is-secondary">
+              <div class="wb-label"><Icon name="gift" size="sm" />{{ t('assets.bonus') }}</div>
               <strong>{{ money(displayBonusCents) }}</strong>
               <small>{{ t('portal.bonusHint') }}</small>
             </div>
           </div>
-          <div class="wallet-redeem">
-            <div>
-              <div class="line flex-wrap">
-                {{ t('portal.week') }}<b>{{ money(displayWeeklyEligible) }}</b>
+          <div class="wallet-week-panel">
+            <div class="wallet-week-strip">
+              <div class="ww-cell">
+                <small>近 7 天消耗额度</small>
+                <strong>{{ money(weekSpendCents) }}</strong>
               </div>
-              <div class="meter"><i :style="{ transform: 'scaleX(' + Math.min(1, displayWeeklyRebate / displayWeeklyCap) + ')' }" /></div>
-              <small>
-                {{ t('portal.refund') }} {{ money(displayWeeklyRebate) }} ·
-                {{ t('portal.cap', { amount: money(displayWeeklyCap) }) }}
-              </small>
+              <div class="ww-cell">
+                <small>近 7 天消耗 Token</small>
+                <strong>{{ (weekTokens / 1000000).toFixed(2) }}M <span class="ww-unit">eToken</span></strong>
+              </div>
+              <div class="ww-cell">
+                <small>近 7 天调用 / 抵扣</small>
+                <strong>{{ p.week.length }} 次 <span class="ww-unit">· 卡包 {{ weekCardCovered }} 次</span></strong>
+              </div>
             </div>
-            <button v-if="isMock" class="primary" :disabled="!p.resetCard || !p.rebate" @click="p.preview()">
-              {{ t(p.resetCard ? 'portal.reset' : 'portal.noReset') }}
-            </button>
-            <RouterLink v-else class="primary" to="/reward-cards">
-              {{ t('assets.cards') }}
-            </RouterLink>
+            <div class="wallet-spark" aria-label="近 7 天每日消耗趋势">
+              <div
+                v-for="bar in usageBars"
+                :key="bar.label"
+                class="ws-col"
+                :title="`${bar.label} · ${bar.count} 次请求 · ${number(bar.tokens)} eToken`"
+              >
+                <div class="ws-track">
+                  <span class="ws-fill" :style="{ height: bar.pct + '%' }" />
+                </div>
+                <small>{{ bar.label.split('/')[1] }}日</small>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -822,6 +825,176 @@ onBeforeUnmount(() => {
 .span-5 { grid-column: span 5 / span 5; }
 .span-6 { grid-column: span 6 / span 6; }
 .span-4 { grid-column: span 4 / span 4; }
+
+/* Side-by-side Wallet Balances (Clean Open Split) + 7-Day Usage Strip */
+.wallet-balances-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  align-items: end;
+  padding: 10px 2px 14px;
+}
+
+.wb-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wb-item.is-primary {
+  padding-right: 24px;
+}
+
+.wb-item.is-secondary {
+  padding-left: 24px;
+  border-left: 1px solid var(--line);
+}
+
+.wb-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.wb-item strong {
+  font-size: 36px;
+  line-height: 1.08;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.wb-item.is-secondary strong {
+  font-size: 30px;
+  font-weight: 600;
+}
+
+.wb-item small {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.wallet-week-panel {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: var(--inner-radius);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+
+.wallet-week-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.wallet-spark {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  align-items: end;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.ws-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.ws-col small {
+  font-size: 10px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ws-track {
+  width: 100%;
+  height: 44px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--surface) 80%, transparent);
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+  padding: 2px;
+}
+
+.ws-fill {
+  width: 100%;
+  border-radius: 4px;
+  background: linear-gradient(180deg, var(--accent) 0%, color-mix(in srgb, var(--accent) 40%, transparent) 100%);
+  transition: height 0.35s cubic-bezier(0.22, 1, 0.36, 1), filter 0.18s ease;
+}
+
+.ws-col:hover .ws-fill {
+  filter: brightness(1.18);
+}
+
+.ww-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.ww-cell + .ww-cell {
+  padding-left: 16px;
+  border-left: 1px solid var(--line);
+}
+
+.ww-cell small {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.ww-cell strong {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ww-unit {
+  font-weight: 400;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+@media (max-width: 600px) {
+  .wallet-balances-grid {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  .wb-item.is-primary {
+    padding-right: 0;
+  }
+  .wb-item.is-secondary {
+    padding-left: 0;
+    padding-top: 14px;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  .wallet-week-strip {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .ww-cell + .ww-cell {
+    padding-left: 0;
+    padding-top: 10px;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+}
 
 /* Usage 7-Day Panel */
 .usage-panel,

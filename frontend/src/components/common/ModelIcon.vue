@@ -163,8 +163,8 @@ const iconKey = computed(() => {
   const modelLower = props.model.toLowerCase()
 
   // OpenAI models
-  if (modelLower.startsWith('gpt') || modelLower.startsWith('o1') ||
-      modelLower.startsWith('o3') || modelLower.startsWith('o4') ||
+  if (modelLower.includes('openai') || modelLower.includes('gpt') || modelLower.includes('codex') ||
+      modelLower.startsWith('o1') || modelLower.startsWith('o3') || modelLower.startsWith('o4') ||
       modelLower.includes('chatgpt') || modelLower.includes('dall-e') ||
       modelLower.includes('whisper') || modelLower.includes('tts-1') ||
       modelLower.includes('text-embedding-3') || modelLower.includes('text-moderation') ||
@@ -172,7 +172,9 @@ const iconKey = computed(() => {
       modelLower.includes('curie') || modelLower.includes('ada')) return 'openai'
 
   // Anthropic Claude
-  if (modelLower.includes('claude')) return 'claude'
+  if (modelLower.includes('claude') || modelLower.includes('anthropic') ||
+      modelLower.includes('opus') || modelLower.includes('sonnet') ||
+      modelLower.includes('haiku')) return 'claude'
 
   // Google Gemini
   if (modelLower.includes('gemini') || modelLower.includes('gemma') ||

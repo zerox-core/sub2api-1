@@ -17,6 +17,22 @@ const creating = ref(false)
 const newName = ref('')
 const newUseRewardCards = ref(true)
 const copiedId = ref<number | null>(null)
+const revealedIds = ref<Record<number, boolean>>({})
+
+function maskApiKey(raw: string): string {
+  if (!raw) return 'sk-••••••'
+  if (raw.length <= 10) {
+    return `${raw.slice(0, 4)}••••${raw.slice(-2)}`
+  }
+  return `${raw.slice(0, 6)}••••••${raw.slice(-4)}`
+}
+
+function toggleReveal(id: number) {
+  revealedIds.value = {
+    ...revealedIds.value,
+    [id]: !revealedIds.value[id],
+  }
+}
 
 interface QuickKeyItem {
   id: number
@@ -236,7 +252,7 @@ async function toggleRewardCards(id: number) {
             <span class="status-dot" :class="{ on: item.status === 'active' }" />
             <b class="truncate text-sm">{{ item.name }}</b>
           </div>
-          <code class="key-mask">{{ item.key }}</code>
+          <code class="key-mask">{{ revealedIds[item.id] ? item.key : maskApiKey(item.key) }}</code>
         </div>
 
         <div class="key-ops">
@@ -248,6 +264,15 @@ async function toggleRewardCards(id: number) {
             @click="toggleRewardCards(item.id)"
           >
             {{ item.use_reward_cards ? '卡包优先' : '仅余额' }}
+          </button>
+
+          <button
+            type="button"
+            class="icon-mini"
+            :title="revealedIds[item.id] ? '隐藏密钥' : '显示密钥'"
+            @click="toggleReveal(item.id)"
+          >
+            <Icon :name="revealedIds[item.id] ? 'eyeOff' : 'eye'" size="xs" />
           </button>
 
           <button

@@ -11,7 +11,7 @@ export default {
   backMarket: '返回市场',
   breadcrumb: '当前位置',
   overview: '{cards} 张卡生效中 · {pending} 项待处理',
-  paidHint: '可交易、提现',
+  paidHint: '可用于交易与 API 调用',
   bonusHint: '优先抵扣 API 调用',
   cap: '单卡上限 {amount}',
   keys: '{count} 个可用密钥',

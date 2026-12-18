@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, provide, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { money, cents, number, stamp, sum, day } from '@/mock/store'
 import { useAppStore } from '@/stores'
 import { marketKey, usePortalMarket, buildMarketHoloCard } from '@/composables/usePortalMarket'
@@ -10,6 +10,7 @@ import CandleChart from '@/components/portal/CandleChart.vue'
 import ManageListings from '@/components/portal/ManageListings.vue'
 import MarketBroadcastBar from '@/components/portal/MarketBroadcastBar.vue'
 import CardProvenanceModal from '@/components/portal/CardProvenanceModal.vue'
+import MarketOrderTicket, { type SelectedAskOffer } from '@/components/portal/MarketOrderTicket.vue'
 import RewardCardHolographic from '@/components/rewards/RewardCardHolographic.vue'
 import {
   MATERIAL_PACKS,
@@ -22,13 +23,55 @@ import Icon from '@/components/icons/Icon.vue'
 const { t } = useI18n()
 const market = usePortalMarket()
 provide(marketKey, market)
-const { preview, series, sku, code, asks, bids: bidList, listed, sealed, balance, resetCard,
+const { preview, series, sku, code, asks, bids: bidList, sealed, balance, resetCard,
   tape: fullTape, bars, period, pricing, skuAlerts, skuOrders, loading, busy } = market
 const app = useAppStore()
+const route = useRoute()
 const router = useRouter()
 const currentSeries = computed(() => series.value[sku.value])
 const provenanceOpen = ref(false)
 const provenanceCode = ref('')
+
+// Unified Right-hand OrderTicket state
+const ticketSide = ref<'buy' | 'sell'>(route.query.side === 'sell' ? 'sell' : 'buy')
+const ticketBuyMode = ref<'instant' | 'bid'>('instant')
+const selectedOffer = ref<SelectedAskOffer | null>(null)
+const ticketPresetPrice = ref<number | null>(null)
+
+watch(
+  () => route.query.side,
+  (s) => {
+    if (s === 'sell') ticketSide.value = 'sell'
+    else if (s === 'buy') ticketSide.value = 'buy'
+  },
+)
+
+watch(sku, () => {
+  selectedOffer.value = null
+})
+
+function selectAskRow(a: { id: number; cardId: number; cardCode?: string; price: number; seller: string; own?: boolean }) {
+  if (a.own) return
+  selectedOffer.value = {
+    id: a.id,
+    cardId: a.cardId,
+    cardCode: a.cardCode,
+    price: a.price,
+    seller: a.seller,
+    own: a.own,
+  }
+  ticketSide.value = 'buy'
+  ticketBuyMode.value = 'instant'
+}
+
+function openSellInTicket() {
+  ticketSide.value = 'sell'
+}
+
+function openBidInTicket() {
+  ticketSide.value = 'buy'
+  ticketBuyMode.value = 'bid'
+}
 
 function openProvenance(codeOrId: string) {
   provenanceCode.value = codeOrId
@@ -304,12 +347,6 @@ function quickBuyAsk(offer: { id: number; price: number }) {
   void market.buy(1, offer)
 }
 
-function openBidPanel() {
-  activeTab.value = 'bids'
-  bidPriceDollar.value = ((bestBid.value || Math.max(1, floor.value - 1)) / 100).toFixed(2)
-  flashTicket()
-}
-
 // Inline real Buy Order (求购) form inside the 采购 tab
 const bidPriceDollar = ref(((bestBid.value || floor.value || 10) / 100).toFixed(2))
 const bidQty = ref(1)
@@ -485,10 +522,10 @@ function sellerInitial(name: string): string {
               </div>
 
               <div class="buff-hero-actions">
-                <button type="button" class="hero-btn sell" @click="managing = true">
-                  我要出售 ({{ listed.length }})
+                <button type="button" class="hero-btn sell" @click="openSellInTicket">
+                  我要出售 ({{ sealed.filter((c) => c.sku === sku).length }})
                 </button>
-                <button type="button" class="hero-btn bid" @click="openBidPanel">
+                <button type="button" class="hero-btn bid" @click="openBidInTicket">
                   我要采购
                 </button>
               </div>
@@ -513,6 +550,8 @@ function sellerInitial(name: string): string {
         </div>
       </section>
 
+      <!-- Single-SKU Trading Workbench: Left Orderbook/Listings + Right Sticky OrderTicket -->
+      <div class="buff-workbench">
       <!-- BUFF-style Main Panel Card -->
       <section class="buff-panel">
         <!-- Tab Bar -->
@@ -653,7 +692,13 @@ function sellerInitial(name: string): string {
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="a in filteredAsks" :key="a.id" class="buff-row">
+                <tr
+                  v-for="a in filteredAsks"
+                  :key="a.id"
+                  class="buff-row"
+                  :class="{ 'is-selected': selectedOffer?.id === a.id }"
+                  @click="selectAskRow(a)"
+                >
                   <td class="col-item">
                     <div class="item-cell">
                       <div class="item-thumb">
@@ -1191,6 +1236,22 @@ function sellerInitial(name: string): string {
         </div>
       </section>
 
+      <!-- Sticky Unified OrderTicket -->
+      <div class="buff-ticket-sticky">
+        <MarketOrderTicket
+          v-model:side="ticketSide"
+          v-model:buy-mode="ticketBuyMode"
+          :selected-offer="selectedOffer"
+          :floor-cents="floor"
+          :best-bid-cents="bestBid"
+          :avg24h-cents="quoteStats.avg"
+          :preset-price-cents="ticketPresetPrice"
+          @clear-offer="selectedOffer = null"
+          @open-manage="managing = true"
+        />
+      </div>
+      </div>
+
       <ManageListings v-if="managing" @close="managing = false" />
       <CardProvenanceModal :open="provenanceOpen" :code="provenanceCode" @close="provenanceOpen = false" />
     </div>
@@ -1208,6 +1269,31 @@ function sellerInitial(name: string): string {
 }
 .item-code-btn:hover {
   color: #38bdf8;
+}
+.buff-workbench {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 356px;
+  gap: 16px;
+  align-items: start;
+}
+.buff-ticket-sticky {
+  position: sticky;
+  top: 16px;
+}
+.buff-row {
+  cursor: pointer;
+}
+.buff-row.is-selected {
+  background: rgba(37, 99, 235, 0.14) !important;
+  outline: 1px solid rgba(59, 130, 246, 0.45);
+}
+@media (max-width: 1120px) {
+  .buff-workbench {
+    grid-template-columns: 1fr;
+  }
+  .buff-ticket-sticky {
+    position: static;
+  }
 }
 .buff-page {
   display: flex;

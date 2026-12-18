@@ -33,15 +33,40 @@ const ids = ref<number[]>([])
 const info = ref('')
 const customNotice = ref('')
 const confirmLowPrice = ref(false)
+const confirmDelistAll = ref(false)
 
 const isZh = computed(() => locale.value === 'zh' || locale.value.startsWith('zh'))
 const rows = computed(() => (listed.value ? activeListings.value : sealed.value))
+
+const groupedRows = computed(() => {
+  const map = new Map<number, typeof rows.value>()
+  for (const card of rows.value) {
+    const bucket = map.get(card.sku) ?? []
+    bucket.push(card)
+    map.set(card.sku, bucket)
+  }
+  return Array.from(map.entries()).map(([skuIdx, cards]) => ({
+    skuIdx,
+    name: series.value[skuIdx]?.name ?? `SKU #${skuIdx}`,
+    floor: skuFloor(skuIdx),
+    quoted: quote(skuIdx),
+    cards,
+  }))
+})
+
+const selectedTotalCents = computed(() =>
+  ids.value.reduce((acc, id) => {
+    const card = rows.value.find((c) => c.id === id)
+    return acc + (card ? quote(card.sku) : 0)
+  }, 0),
+)
 
 watch(listed, () => {
   ids.value = []
   info.value = ''
   customNotice.value = ''
   confirmLowPrice.value = false
+  confirmDelistAll.value = false
 })
 
 watch([mode, price, percent, ids], () => {
@@ -112,6 +137,11 @@ async function apply(remove = false) {
 }
 
 async function delistAll() {
+  if (!confirmDelistAll.value) {
+    confirmDelistAll.value = true
+    return
+  }
+  confirmDelistAll.value = false
   if (!preview) {
     if (await market.mutate(() => api.batchCancelListings({ all: true }), t('portal.updated'))) {
       ids.value = []
@@ -202,22 +232,30 @@ function sell(id: number) {
         {{ t('portal.select') }} · {{ ids.length }} / {{ rows.length }}
       </button>
       <div class="card-options">
-        <div v-for="card in rows" :key="card.id" class="line flex-wrap py-1">
-          <label
-            ><input v-model="ids" type="checkbox" :value="card.id" /><span
-              >{{ series[card.sku].name }} #{{ card.id
-              }}<small
-                >{{ listed ? money(card.price) + ' → ' : '' }}{{ money(quote(card.sku)) }}
-                <em class="floor-ref"
-                  >({{ isZh ? '地板' : 'Floor' }} {{ money(skuFloor(card.sku)) }})</em
-                ></small
-              ></span
-            ></label
-          >
-          <button v-if="listed && preview" type="button" class="link" @click="sell(card.id)">
-            {{ t('portal.simSale') }}
-          </button>
+        <div v-for="grp in groupedRows" :key="grp.skuIdx" class="sku-group">
+          <div class="sku-group-head">
+            <strong>{{ grp.name }}</strong>
+            <span>{{ isZh ? '地板' : 'Floor' }} {{ money(grp.floor) }} → {{ money(grp.quoted) }}</span>
+          </div>
+          <div v-for="card in grp.cards" :key="card.id" class="line flex-wrap py-1">
+            <label
+              ><input v-model="ids" type="checkbox" :value="card.id" /><span
+                >#{{ card.id
+                }}<small
+                  >{{ listed ? money(card.price) + ' → ' : '' }}{{ money(grp.quoted) }}</small
+                ></span
+              ></label
+            >
+            <button v-if="listed && preview" type="button" class="link" @click="sell(card.id)">
+              {{ t('portal.simSale') }}
+            </button>
+          </div>
         </div>
+      </div>
+
+      <div v-if="ids.length" class="total-preview">
+        <span>{{ isZh ? `已选 ${ids.length} 张` : `${ids.length} selected` }}</span>
+        <strong>{{ isZh ? '预计总到账' : 'Est. Total' }} {{ money(selectedTotalCents) }}</strong>
       </div>
 
       <div v-if="confirmLowPrice" class="low-price-warn" role="alert">
@@ -252,7 +290,13 @@ function sell(id: number) {
           :disabled="busy || !activeListings.length"
           @click="delistAll"
         >
-          {{ isZh ? '一键全部下架' : 'Delist All' }} ({{ activeListings.length }})
+          {{
+            confirmDelistAll
+              ? isZh
+                ? `再次点击确认下架全部 ${activeListings.length} 笔`
+                : `Confirm Delist All (${activeListings.length})`
+              : `${isZh ? '一键全部下架' : 'Delist All'} (${activeListings.length})`
+          }}
         </button>
       </div>
     </form>
@@ -309,5 +353,39 @@ function sell(id: number) {
 .danger-outline:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+.sku-group {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  margin-bottom: 8px;
+}
+.sku-group-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  margin-bottom: 6px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.sku-group-head span {
+  color: #9ca3af;
+  font-variant-numeric: tabular-nums;
+}
+.total-preview {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 11px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 12.5px;
+}
+.total-preview strong {
+  color: #fbbf24;
+  font-variant-numeric: tabular-nums;
 }
 </style>
