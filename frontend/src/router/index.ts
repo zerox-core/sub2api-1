@@ -189,7 +189,7 @@ const routes: RouteRecordRaw[] = [
   // ==================== User Routes ====================
   {
     path: '/',
-    redirect: import.meta.env.VITE_MOCK_API === '1' ? '/portal' : '/home'
+    redirect: import.meta.env.VITE_MOCK_API === '1' ? '/portal' : '/dashboard'
   },
   {
     path: '/portal',
