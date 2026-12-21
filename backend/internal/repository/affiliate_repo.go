@@ -63,6 +63,36 @@ func NewAffiliateRepository(client *dbent.Client, _ *sql.DB) service.AffiliateRe
 	return &affiliateRepository{client: client}
 }
 
+// QueryApproxTokensPerEToken returns only an approximate raw-tokens-per-eToken ratio
+// derived from recent 30-day GPT usage logs. No breakdown or volume is exposed.
+func (r *affiliateRepository) QueryApproxTokensPerEToken(ctx context.Context) (float64, error) {
+	if r == nil || r.client == nil {
+		return 0, nil
+	}
+	client := clientFromContext(ctx, r.client)
+	const q = `
+SELECT COALESCE(SUM(input_tokens + cache_read_tokens + cache_creation_tokens + output_tokens), 0)::double precision AS raw_tokens,
+       COALESCE(SUM(input_tokens * 10 + cache_creation_tokens * 10 + output_tokens * 20 + cache_read_tokens * 3), 0)::double precision / 10.0 AS etokens
+FROM usage_logs
+WHERE model ILIKE 'gpt%' AND created_at >= NOW() - INTERVAL '30 days'`
+	rows, err := client.QueryContext(ctx, q)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = rows.Close() }()
+	if !rows.Next() {
+		return 0, rows.Err()
+	}
+	var rawTokens, eTokens float64
+	if err := rows.Scan(&rawTokens, &eTokens); err != nil {
+		return 0, err
+	}
+	if eTokens <= 0 || rawTokens <= 0 {
+		return 0, nil
+	}
+	return rawTokens / eTokens, nil
+}
+
 func (r *affiliateRepository) EnsureUserAffiliate(ctx context.Context, userID int64) (*service.AffiliateSummary, error) {
 	if userID <= 0 {
 		return nil, service.ErrUserNotFound

@@ -232,6 +232,18 @@ func (h *UserHandler) TransferAffiliateQuota(c *gin.Context) {
 	})
 }
 
+// GetETokenEstimate returns only a single approximate tokens-per-eToken ratio for UI hover tooltips.
+// GET /api/v1/user/etoken-estimate
+func (h *UserHandler) GetETokenEstimate(c *gin.Context) {
+	ratio := 2.7
+	if h.affiliateService != nil {
+		ratio = h.affiliateService.GetApproxTokensPerEToken(c.Request.Context())
+	}
+	response.Success(c, gin.H{
+		"approx_tokens_per_etoken": ratio,
+	})
+}
+
 type StartIdentityBindingRequest struct {
 	Provider   string `json:"provider" binding:"required"`
 	RedirectTo string `json:"redirect_to"`

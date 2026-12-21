@@ -13,7 +13,10 @@
           <div class="card p-5">
             <p class="text-sm text-gray-500 dark:text-dark-400">邀请方奖励</p>
             <p class="mt-2 text-2xl font-semibold text-amber-600 dark:text-amber-400">
-              5M <span class="text-sm font-medium">eToken / ¥10</span>
+              <ETokenEstimateTooltip :etokens="5000000">
+                5M <span class="text-sm font-medium">eToken</span>
+              </ETokenEstimateTooltip>
+              <span class="text-sm font-medium"> / ¥10</span>
             </p>
             <p class="mt-1 text-xs text-gray-400 dark:text-dark-500">
               永久 GPT 通用奖励卡，小于 ¥10 按比例发放
@@ -111,7 +114,13 @@
             <p class="text-sm font-medium text-amber-900 dark:text-amber-200">活动规则说明</p>
             <ul class="mt-2 space-y-1.5 text-sm text-amber-800 dark:text-amber-300/90">
               <li>1. 好友通过你的专属邀请链接注册后，系统自动绑定邀请关系，首次前往「兑换」页使用余额兑换码时会自动注入邀请码（仅生效一次）。</li>
-              <li>2. 好友首次余额兑换成功后，你将自动获赠一张永久有效的 <strong>GPT 通用奖励卡</strong>（全平台 gpt-* 模型可用），按每 ¥10 赠 5M eToken 比例计算（小于 ¥10 同样按 ¥1 = 50万 eToken 发放）。</li>
+              <li>
+                2. 好友首次余额兑换成功后，你将自动获赠一张永久有效的 <strong>GPT 通用奖励卡</strong>（全平台 gpt-* 模型可用），按每 ¥10 赠
+                <ETokenEstimateTooltip :etokens="5000000"><strong>5M eToken</strong></ETokenEstimateTooltip>
+                比例计算（小于 ¥10 同样按 ¥1 =
+                <ETokenEstimateTooltip :etokens="500000"><strong>50万 eToken</strong></ETokenEstimateTooltip>
+                发放）。
+              </li>
               <li>3. 好友本人同时自动获得自首兑起 <strong>24 小时限时 9 折（0.90×）</strong>使用倍率优惠；获得的奖励卡可在「奖励卡」页面直接查看和使用。</li>
             </ul>
           </div>
@@ -176,6 +185,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import ETokenEstimateTooltip from '@/components/common/ETokenEstimateTooltip.vue'
 import Icon from '@/components/icons/Icon.vue'
 import userAPI from '@/api/user'
 import type { UserAffiliateDetail } from '@/types'

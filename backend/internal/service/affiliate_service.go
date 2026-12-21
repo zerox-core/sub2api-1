@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"sync"
 	"time"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
@@ -316,11 +317,19 @@ type AffiliateUserOverview struct {
 	HistoryQuota        float64 `json:"history_quota"`
 }
 
+type etokenEstimateQuerier interface {
+	QueryApproxTokensPerEToken(ctx context.Context) (float64, error)
+}
+
 type AffiliateService struct {
 	repo                 AffiliateRepository
 	settingService       *SettingService
 	authCacheInvalidator APIKeyAuthCacheInvalidator
 	billingCacheService  *BillingCacheService
+
+	etokenMu        sync.RWMutex
+	etokenRatio     float64
+	etokenExpiresAt time.Time
 }
 
 func NewAffiliateService(repo AffiliateRepository, settingService *SettingService, authCacheInvalidator APIKeyAuthCacheInvalidator, billingCacheService *BillingCacheService) *AffiliateService {
@@ -330,6 +339,37 @@ func NewAffiliateService(repo AffiliateRepository, settingService *SettingServic
 		authCacheInvalidator: authCacheInvalidator,
 		billingCacheService:  billingCacheService,
 	}
+}
+
+// GetApproxTokensPerEToken returns a single rounded approximate raw-tokens-per-eToken ratio
+// cached in memory for 1 hour. Never exposes internal weights or traffic breakdown.
+func (s *AffiliateService) GetApproxTokensPerEToken(ctx context.Context) float64 {
+	const fallbackRatio = 2.7
+	if s == nil {
+		return fallbackRatio
+	}
+	now := time.Now()
+	s.etokenMu.RLock()
+	if s.etokenRatio > 0 && now.Before(s.etokenExpiresAt) {
+		cached := s.etokenRatio
+		s.etokenMu.RUnlock()
+		return cached
+	}
+	s.etokenMu.RUnlock()
+
+	ratio := fallbackRatio
+	if querier, ok := s.repo.(etokenEstimateQuerier); ok {
+		if raw, err := querier.QueryApproxTokensPerEToken(ctx); err == nil && raw > 0 {
+			clamped := math.Max(1.0, math.Min(10.0, raw))
+			ratio = math.Round(clamped*10) / 10
+		}
+	}
+
+	s.etokenMu.Lock()
+	s.etokenRatio = ratio
+	s.etokenExpiresAt = now.Add(time.Hour)
+	s.etokenMu.Unlock()
+	return ratio
 }
 
 // IsEnabled reports whether the affiliate (邀请返利) feature is turned on.

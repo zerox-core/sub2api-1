@@ -127,13 +127,13 @@ describe('RegisterView', () => {
     expect(wrapper.find('#promo_code').exists()).toBe(false)
   })
 
-  it('uses injected public settings to show an enabled promo-code field on first render', () => {
+  it('keeps the promo-code field removed even when legacy public settings flag is true', () => {
     appStoreMock.cachedPublicSettings = { promo_code_enabled: true }
     getPublicSettingsMock.mockReturnValueOnce(new Promise(() => {}))
 
     const wrapper = mountRegister()
 
-    expect(wrapper.find('#promo_code').exists()).toBe(true)
+    expect(wrapper.find('#promo_code').exists()).toBe(false)
   })
 
   it.each([
