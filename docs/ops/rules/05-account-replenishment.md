@@ -27,9 +27,9 @@
    - `openai_oauth_responses_websockets_v2_enabled`: `true`
    - `openai_oauth_responses_websockets_v2_mode`: `"ctx_pool"`
    - `openai_long_context_billing_enabled`: `false`
-5. **出口路由分配（遵循 A/B 均衡）**：
-   - 检查当前活跃 Plus 号在 **东京直连（`proxy_id = NULL`）** 与 **代理池（`proxy_id = 5`，`llm-mihomo-ag61-auto`）** 的分布。
-   - 新号优先补到当前数量较少或可用额度较少的一侧，保持直连与代理大约对半分布，避免所有号挤在单一 IP。
+5. **出口路由分配（默认静态 ISP `#6`）**：
+   - 新导入的 OpenAI OAuth Plus 账号默认绑定 `proxy_id = 6`（`#6 iproyal-jp-isp`，故障备用已配置 `backup_proxy_id = 5`）。
+   - 后续如增购第二条静态 ISP，按各条静态 ISP 上活跃号数量均衡分配，避免把 OAuth 号重新放回数据中心直连 IP。
 
 ## 3. 入库后四项必检验收
 
