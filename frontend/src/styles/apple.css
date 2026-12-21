@@ -64,6 +64,11 @@ body, .console-shell {
   padding-inline: clamp(20px, 3vw, 40px);
 }
 
+.console-shell .page-wrap {
+  max-width: none;
+  padding-inline: clamp(14px, 2vw, 28px);
+}
+
 main.page-wrap {
   padding-block: 26px 52px;
   animation: stage-enter 0.36s cubic-bezier(0.22, 1, 0.36, 1);

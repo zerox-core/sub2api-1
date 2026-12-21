@@ -1220,6 +1220,30 @@ export async function getAntigravityQuota(id: number, force = false): Promise<An
   return data
 }
 
+export async function getStickySessions(
+  id: number,
+  groupId?: number
+): Promise<{ account_id: number; active_count: number }> {
+  const params = groupId ? { group_id: groupId } : undefined
+  const { data } = await apiClient.get<{ account_id: number; active_count: number }>(
+    `/admin/accounts/${id}/sticky-sessions`,
+    { params }
+  )
+  return data
+}
+
+export async function clearStickySessions(
+  id: number,
+  groupId?: number
+): Promise<{ account_id: number; cleared_count: number }> {
+  const payload = groupId ? { group_id: groupId } : {}
+  const { data } = await apiClient.post<{ account_id: number; cleared_count: number }>(
+    `/admin/accounts/${id}/clear-sticky-sessions`,
+    payload
+  )
+  return data
+}
+
 export const accountsAPI = {
   list,
   listWithEtag,
@@ -1291,7 +1315,9 @@ export const accountsAPI = {
   getOpenCodeGoUsage,
   setOpenCodeGoUsageAutoRefresh,
   refreshOpenCodeGoUsage,
-  getAntigravityQuota
+  getAntigravityQuota,
+  getStickySessions,
+  clearStickySessions
 }
 
 export default accountsAPI

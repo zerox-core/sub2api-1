@@ -70,6 +70,7 @@ type AccountHandler struct {
 	antigravityQuota        *service.AntigravityQuotaService
 	cfg                     *config.Config
 	opencodeGoUsage         *service.OpenCodeGoUsageService
+	gatewayCache            service.GatewayCache
 }
 
 // SetUpstreamBillingProbeService attaches the optional remote billing probe service.

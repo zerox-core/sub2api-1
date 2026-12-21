@@ -503,6 +503,13 @@ type GatewayCache interface {
 	GetReasoningContent(ctx context.Context, itemID string) (string, error)
 }
 
+// StickySessionAdminCache provides admin-side inspection and clearing of
+// sticky-session routing keys (strictly excluding :response: and :http-response-owner: metadata).
+type StickySessionAdminCache interface {
+	CountStickySessionsByAccount(ctx context.Context, accountID int64, groupID *int64) (int, error)
+	ClearStickySessionsByAccount(ctx context.Context, accountID int64, groupID *int64) (int, error)
+}
+
 // derefGroupID safely dereferences *int64 to int64, returning 0 if nil
 func derefGroupID(groupID *int64) int64 {
 	if groupID == nil {

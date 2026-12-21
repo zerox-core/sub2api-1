@@ -70,6 +70,106 @@ func (c *gatewayCache) DeleteSessionAccountID(ctx context.Context, groupID int64
 	return c.rdb.Del(ctx, key).Err()
 }
 
+func isStickySessionRoutingKey(key string) bool {
+	if !strings.HasPrefix(key, stickySessionPrefix) {
+		return false
+	}
+	if strings.Contains(key, ":response:") || strings.Contains(key, ":http-response-owner:") {
+		return false
+	}
+	return true
+}
+
+func (c *gatewayCache) findStickySessionKeysByAccount(ctx context.Context, accountID int64, groupID *int64) ([]string, error) {
+	if c == nil || c.rdb == nil {
+		return nil, errors.New("gateway cache unavailable")
+	}
+	if accountID <= 0 {
+		return nil, nil
+	}
+	pattern := stickySessionPrefix + "*"
+	if groupID != nil && *groupID > 0 {
+		pattern = fmt.Sprintf("%s%d:*", stickySessionPrefix, *groupID)
+	}
+	target := strconv.FormatInt(accountID, 10)
+	var matched []string
+	var cursor uint64
+	for {
+		keys, nextCursor, err := c.rdb.Scan(ctx, cursor, pattern, 256).Result()
+		if err != nil {
+			return nil, err
+		}
+		routingKeys := make([]string, 0, len(keys))
+		for _, k := range keys {
+			if isStickySessionRoutingKey(k) {
+				routingKeys = append(routingKeys, k)
+			}
+		}
+		if len(routingKeys) > 0 {
+			vals, mgetErr := c.rdb.MGet(ctx, routingKeys...).Result()
+			if mgetErr != nil {
+				return nil, mgetErr
+			}
+			for i, raw := range vals {
+				if raw == nil {
+					continue
+				}
+				var valStr string
+				switch v := raw.(type) {
+				case string:
+					valStr = strings.TrimSpace(v)
+				case []byte:
+					valStr = strings.TrimSpace(string(v))
+				default:
+					valStr = strings.TrimSpace(fmt.Sprint(v))
+				}
+				if valStr == target {
+					matched = append(matched, routingKeys[i])
+				}
+			}
+		}
+		cursor = nextCursor
+		if cursor == 0 {
+			break
+		}
+	}
+	return matched, nil
+}
+
+func (c *gatewayCache) CountStickySessionsByAccount(ctx context.Context, accountID int64, groupID *int64) (int, error) {
+	keys, err := c.findStickySessionKeysByAccount(ctx, accountID, groupID)
+	if err != nil {
+		return 0, err
+	}
+	return len(keys), nil
+}
+
+func (c *gatewayCache) ClearStickySessionsByAccount(ctx context.Context, accountID int64, groupID *int64) (int, error) {
+	keys, err := c.findStickySessionKeysByAccount(ctx, accountID, groupID)
+	if err != nil {
+		return 0, err
+	}
+	if len(keys) == 0 {
+		return 0, nil
+	}
+	cleared := 0
+	const batchSize = 128
+	for start := 0; start < len(keys); start += batchSize {
+		end := start + batchSize
+		if end > len(keys) {
+			end = len(keys)
+		}
+		n, delErr := c.rdb.Unlink(ctx, keys[start:end]...).Result()
+		if delErr != nil {
+			return cleared, delErr
+		}
+		cleared += int(n)
+	}
+	return cleared, nil
+}
+
+var _ service.StickySessionAdminCache = (*gatewayCache)(nil)
+
 var claimOpenAIResponsesSessionWindowScript = redis.NewScript(`
 local previous = redis.call('GET', KEYS[1])
 redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2])

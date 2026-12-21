@@ -25,6 +25,7 @@ type UsageHandler struct {
 	apiKeyService  *service.APIKeyService
 	adminService   service.AdminService
 	cleanupService *service.UsageCleanupService
+	gatewayCache   service.GatewayCache
 }
 
 // NewUsageHandler creates a new admin usage handler

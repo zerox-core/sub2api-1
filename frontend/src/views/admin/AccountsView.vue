@@ -198,6 +198,7 @@
           :columns="cols"
           :data="accounts"
           :loading="loading"
+          column-prefs-key="admin-accounts-table"
           row-key="id"
           :server-side-sort="true"
           @sort="handleSort"
@@ -468,7 +469,7 @@
       @updated="handleUnsupportedModelsUpdated"
     />
     <ScheduledTestsPanel :show="showSchedulePanel" :account-id="scheduleAcc?.id ?? null" :model-options="scheduleModelOptions" @close="closeSchedulePanel" />
-    <AccountActionMenu :show="menu.show" :account="menu.acc" :anchor-rect="menu.anchorRect" @close="menu.show = false" @test="handleTest" @stats="handleViewStats" @schedule="handleSchedule" @duplicate="handleDuplicateAccount" @reauth="handleReAuth" @refresh-token="handleRefresh" @export-json="handleExportSingleOAuthJson" @recover-state="handleRecoverState" @reset-quota="handleResetQuota" @set-privacy="handleSetPrivacy" @create-spark-shadow="handleCreateSparkShadow" @unsupported-models="handleUnsupportedModels" />
+    <AccountActionMenu :show="menu.show" :account="menu.acc" :anchor-rect="menu.anchorRect" @close="menu.show = false" @test="handleTest" @stats="handleViewStats" @schedule="handleSchedule" @clear-sticky-sessions="handleClearStickySessions" @duplicate="handleDuplicateAccount" @reauth="handleReAuth" @refresh-token="handleRefresh" @export-json="handleExportSingleOAuthJson" @recover-state="handleRecoverState" @reset-quota="handleResetQuota" @set-privacy="handleSetPrivacy" @create-spark-shadow="handleCreateSparkShadow" @unsupported-models="handleUnsupportedModels" />
     <ExportOAuthJsonModal
       :show="showExportOAuthJsonModal"
       :account="exportOAuthJsonAcc"
@@ -2426,6 +2427,23 @@ const handleRecoverState = async (a: Account) => {
   } catch (error: any) {
     console.error('Failed to recover account state:', error)
     appStore.showError(error?.message || t('admin.accounts.recoverStateFailed'))
+  }
+}
+const handleClearStickySessions = async (a: Account) => {
+  try {
+    const info = await adminAPI.accounts.getStickySessions(a.id)
+    const count = info.active_count ?? 0
+    const ok = window.confirm(
+      count > 0
+        ? `账号「${a.name}」当前绑定了 ${count} 个活跃粘性会话，确认全部释放？释放后下一次请求将重新调度。`
+        : `账号「${a.name}」当前未检测到活跃粘性会话，仍要执行一次清理吗？`
+    )
+    if (!ok) return
+    const res = await adminAPI.accounts.clearStickySessions(a.id)
+    appStore.showSuccess(`已释放账号「${a.name}」的 ${res.cleared_count ?? 0} 个粘性会话`)
+  } catch (error: any) {
+    console.error('Failed to clear sticky sessions:', error)
+    appStore.showError(error?.message || '释放粘性会话失败')
   }
 }
 const handleResetQuota = async (a: Account) => {

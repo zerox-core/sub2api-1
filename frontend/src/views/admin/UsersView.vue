@@ -278,6 +278,7 @@
           :columns="columns"
           :data="sortedUsers"
           :loading="loading"
+          column-prefs-key="admin-users-table"
           row-key="id"
           selectable
           :selected-keys="selectedIds"

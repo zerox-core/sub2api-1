@@ -36,6 +36,24 @@ func DeriveSessionHashFromSeed(seed string) string {
 	return currentHash
 }
 
+// DeriveOpenAIStickySessionKeys returns the primary ("openai:<xxhash16>") and
+// legacy ("openai:<sha256>") sticky-session cache keys for an explicit session ID.
+func DeriveOpenAIStickySessionKeys(sessionID string) (primaryKey string, legacyKey string) {
+	currentHash, legacyHash := deriveOpenAISessionHashes(sessionID)
+	if currentHash != "" {
+		primaryKey = "openai:" + currentHash
+	}
+	if legacyHash != "" {
+		legacyKey = "openai:" + legacyHash
+	}
+	return primaryKey, legacyKey
+}
+
+// OpenAIStickySessionDefaultTTL returns the default TTL for OpenAI sticky sessions.
+func OpenAIStickySessionDefaultTTL() time.Duration {
+	return openaiStickySessionTTL
+}
+
 func deriveOpenAISessionHashes(sessionID string) (currentHash string, legacyHash string) {
 	normalized := strings.TrimSpace(sessionID)
 	if normalized == "" {

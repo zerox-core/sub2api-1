@@ -416,6 +416,8 @@ func registerAccountRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAu
 		accounts.POST("/usage/batch", h.Admin.Account.GetBatchUsage)
 		accounts.POST("/today-stats/batch", h.Admin.Account.GetBatchTodayStats)
 		accounts.POST("/:id/clear-rate-limit", h.Admin.Account.ClearRateLimit)
+		accounts.GET("/:id/sticky-sessions", h.Admin.Account.GetStickySessions)
+		accounts.POST("/:id/clear-sticky-sessions", h.Admin.Account.ClearStickySessions)
 		// R5：清空账号级「上游明确不支持」模型清单（渠道补上模型后手动放行）。
 		accounts.DELETE("/:id/unsupported-models", h.Admin.Account.ClearUnsupportedModels)
 		accounts.POST("/:id/reset-quota", h.Admin.Account.ResetQuota)
@@ -725,6 +727,7 @@ func registerUsageRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 		usage.GET("/cleanup-tasks", h.Admin.Usage.ListCleanupTasks)
 		usage.POST("/cleanup-tasks", h.Admin.Usage.CreateCleanupTask)
 		usage.POST("/cleanup-tasks/:id/cancel", h.Admin.Usage.CancelCleanupTask)
+		usage.POST("/sticky-session/switch", h.Admin.Usage.SwitchStickySession)
 	}
 }
 

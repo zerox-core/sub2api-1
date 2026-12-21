@@ -71,3 +71,57 @@ export const normalizeTablePageSize = (value: unknown): number => {
   }
   return normalizePageSizeToOptions(defaultSize, options)
 }
+
+export interface TableColumnLayoutPrefs {
+  widths: Record<string, number>
+  order: string[]
+}
+
+const TABLE_LAYOUT_STORAGE_PREFIX = 'sub2api_table_layout_v1:'
+const MIN_COL_WIDTH = 64
+const MAX_COL_WIDTH = 900
+
+export const readTableColumnLayoutPrefs = (key: string): TableColumnLayoutPrefs => {
+  if (typeof window === 'undefined' || !key) {
+    return { widths: {}, order: [] }
+  }
+  try {
+    const raw = window.localStorage.getItem(TABLE_LAYOUT_STORAGE_PREFIX + key)
+    if (!raw) return { widths: {}, order: [] }
+    const parsed = JSON.parse(raw) as Partial<TableColumnLayoutPrefs>
+    const widths: Record<string, number> = {}
+    if (parsed.widths && typeof parsed.widths === 'object') {
+      for (const [k, v] of Object.entries(parsed.widths)) {
+        const n = Number(v)
+        if (Number.isFinite(n) && n >= MIN_COL_WIDTH && n <= MAX_COL_WIDTH) {
+          widths[k] = Math.round(n)
+        }
+      }
+    }
+    const order = Array.isArray(parsed.order)
+      ? parsed.order.filter((item): item is string => typeof item === 'string' && item.length > 0)
+      : []
+    return { widths, order }
+  } catch {
+    return { widths: {}, order: [] }
+  }
+}
+
+export const writeTableColumnLayoutPrefs = (key: string, prefs: TableColumnLayoutPrefs): void => {
+  if (typeof window === 'undefined' || !key) return
+  try {
+    window.localStorage.setItem(TABLE_LAYOUT_STORAGE_PREFIX + key, JSON.stringify(prefs))
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export const clearTableColumnLayoutPrefs = (key: string): void => {
+  if (typeof window === 'undefined' || !key) return
+  try {
+    window.localStorage.removeItem(TABLE_LAYOUT_STORAGE_PREFIX + key)
+  } catch {
+    // Ignore storage errors
+  }
+}
+

@@ -207,6 +207,32 @@ export async function cancelCleanupTask(taskId: number): Promise<{ id: number; s
   return data
 }
 
+export interface SwitchStickySessionRequest {
+  group_id: number
+  platform?: string
+  session_id?: string | null
+  current_account_id?: number
+  target_account_id?: number | null
+}
+
+export interface SwitchStickySessionResponse {
+  mode: 'break' | 'rebind' | 'clear_account'
+  cleared_count?: number
+  affected_keys?: number
+  target_account_id?: number
+  target_account_name?: string
+}
+
+export async function switchStickySession(
+  payload: SwitchStickySessionRequest
+): Promise<SwitchStickySessionResponse> {
+  const { data } = await apiClient.post<SwitchStickySessionResponse>(
+    '/admin/usage/sticky-session/switch',
+    payload
+  )
+  return data
+}
+
 export const adminUsageAPI = {
   list,
   getStats,
@@ -214,7 +240,8 @@ export const adminUsageAPI = {
   searchApiKeys,
   listCleanupTasks,
   createCleanupTask,
-  cancelCleanupTask
+  cancelCleanupTask,
+  switchStickySession
 }
 
 export default adminUsageAPI

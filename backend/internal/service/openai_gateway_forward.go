@@ -748,6 +748,24 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		markPatchSet("service_tier", OpenAIFastTierPriority)
 	}
 
+	// API-key 上游 ZCode 缓存适配：非 OAuth 账号（如商业中转号池）在未开启剥除
+	// prompt_cache_key 时，若客户端未传 body.prompt_cache_key 但携带显式 session_id 请求头
+	// （如 ZCode/4.x），同步注入隔离后的 prompt_cache_key，确保上游 OAuth/Plus 号池能稳定命中缓存。
+	if !account.UsesOpenAICodexProtocol() &&
+		!account.IsOpenAIStripPromptCacheKeyEnabled() &&
+		!isCompactRequest &&
+		!compatMessagesBridge &&
+		!responsesLite &&
+		wsDecision.Transport == OpenAIUpstreamTransportHTTPSSE &&
+		strings.TrimSpace(promptCacheKey) == "" &&
+		!gjson.GetBytes(body, "prompt_cache_key").Exists() {
+		if sid := explicitOpenAIHeaderSessionID(c); sid != "" {
+			isolatedKey := isolateOpenAISessionID(getAPIKeyIDFromContext(c), sid)
+			promptCacheKey = isolatedKey
+			markPatchSet("prompt_cache_key", isolatedKey)
+		}
+	}
+
 	if account.UsesOpenAICodexProtocol() {
 		decoded, decodeErr := ensureReqBody()
 		if decodeErr != nil {
@@ -1549,10 +1567,18 @@ func (s *OpenAIGatewayService) buildUpstreamRequest(ctx context.Context, c *gin.
 				req.Header.Set("conversation_id", isolated)
 			}
 		}
-	} else if isOpenAIResponsesCompactPath(c) {
-		// compact 上游是 unary JSON 协议：API-key 账号也显式声明 Accept，
-		// 避免 OpenAI 兼容网关按 SSE 返回（#3777 期望行为 4）。
-		req.Header.Set("accept", "application/json")
+	} else {
+		if isOpenAIResponsesCompactPath(c) {
+			// compact 上游是 unary JSON 协议：API-key 账号也显式声明 Accept，
+			// 避免 OpenAI 兼容网关按 SSE 返回（#3777 期望行为 4）。
+			req.Header.Set("accept", "application/json")
+		}
+		if !account.IsOpenAIStripPromptCacheKeyEnabled() && promptCacheKey != "" && !isOpenAIResponsesCompactPath(c) {
+			req.Header.Set("session_id", promptCacheKey)
+			if strings.TrimSpace(req.Header.Get("conversation_id")) == "" {
+				req.Header.Set("conversation_id", promptCacheKey)
+			}
+		}
 	}
 
 	// Apply custom User-Agent if configured

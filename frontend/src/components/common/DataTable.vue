@@ -99,6 +99,19 @@
       'is-scrollable': isScrollable
     }"
   >
+    <div
+      v-if="hasCustomColumnLayout"
+      class="flex items-center justify-end border-b border-gray-100 bg-gray-50/70 px-3 py-1 text-xs dark:border-dark-800 dark:bg-dark-800/60"
+    >
+      <button
+        type="button"
+        class="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium text-gray-500 transition-colors hover:bg-gray-200/70 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-dark-700 dark:hover:text-gray-100"
+        @click="resetColumnLayout"
+      >
+        <Icon name="refresh" size="xs" />
+        重置列布局
+      </button>
+    </div>
     <table class="w-full min-w-max divide-y divide-gray-200 dark:divide-dark-700">
       <thead class="table-header bg-gray-50 dark:bg-dark-800">
         <tr>
@@ -118,31 +131,42 @@
             />
           </th>
           <th
-            v-for="(column, index) in columns"
+            v-for="(column, index) in orderedColumns"
             :key="column.key"
             scope="col"
             :aria-sort="column.sortable ? getColumnAriaSort(column.key) : undefined"
+            :draggable="isColumnReorderable(column)"
+            :style="getColumnWidthStyle(column.key)"
             :class="[
               'sticky-header-cell py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-dark-400',
               getAdaptivePaddingClass(),
-              { 'cursor-pointer hover:bg-gray-100 dark:hover:bg-dark-700': column.sortable },
+              {
+                'cursor-pointer hover:bg-gray-100 dark:hover:bg-dark-700': column.sortable,
+                'cursor-grab active:cursor-grabbing': isColumnReorderable(column) && !column.sortable,
+                'col-drop-target': dragOverColumnKey === column.key && draggingColumnKey !== column.key
+              },
               getStickyColumnClass(column, index),
               column.class
             ]"
-            @click="column.sortable && handleSort(column.key)"
+            @click="handleHeaderClick(column)"
+            @dragstart="handleColumnDragStart($event, column)"
+            @dragover="handleColumnDragOver($event, column)"
+            @dragleave="handleColumnDragLeave(column)"
+            @drop="handleColumnDrop($event, column)"
+            @dragend="handleColumnDragEnd"
           >
-            <div :class="['flex items-center space-x-1', getHeaderContentAlignmentClass(column)]">
+            <div :class="['flex items-center space-x-1', getHeaderContentAlignmentClass(column), customColumnWidths[column.key] ? 'overflow-hidden' : '']">
               <slot
                 :name="`header-${column.key}`"
                 :column="column"
                 :sort-key="sortKey"
                 :sort-order="sortOrder"
               >
-                <span>{{ column.label }}</span>
+                <span class="truncate">{{ column.label }}</span>
               </slot>
               <span
                 v-if="column.sortable"
-                class="inline-flex h-5 w-4 flex-col items-center justify-center"
+                class="inline-flex h-5 w-4 shrink-0 flex-col items-center justify-center"
                 aria-hidden="true"
               >
                 <svg
@@ -163,6 +187,13 @@
                 </svg>
               </span>
             </div>
+            <span
+              v-if="isColumnResizable(column)"
+              class="col-resize-handle"
+              title="拖拽调整列宽"
+              @click.stop
+              @mousedown.stop.prevent="startColumnResize($event, column.key)"
+            ></span>
           </th>
         </tr>
       </thead>
@@ -172,7 +203,7 @@
           <td v-if="selectable" class="w-11 min-w-11 px-3 py-4">
             <div class="mx-auto h-4 w-4 animate-pulse rounded bg-gray-200 dark:bg-dark-700"></div>
           </td>
-          <td v-for="column in columns" :key="column.key" :class="['whitespace-nowrap py-4', getAdaptivePaddingClass()]">
+          <td v-for="column in orderedColumns" :key="column.key" :style="getColumnWidthStyle(column.key)" :class="['whitespace-nowrap py-4', getAdaptivePaddingClass()]">
             <div class="animate-pulse">
               <div class="h-4 w-3/4 rounded bg-gray-200 dark:bg-dark-700"></div>
             </div>
@@ -232,10 +263,12 @@
               />
             </td>
             <td
-              v-for="(column, colIndex) in columns"
+              v-for="(column, colIndex) in orderedColumns"
               :key="column.key"
+              :style="getColumnWidthStyle(column.key)"
               :class="[
                 'whitespace-nowrap py-4 text-sm text-gray-900 dark:text-gray-100',
+                customColumnWidths[column.key] ? 'overflow-hidden text-ellipsis' : '',
                 getAdaptivePaddingClass(),
                 getStickyColumnClass(column, colIndex),
                 column.class
@@ -268,6 +301,11 @@ import { useVirtualizer, observeElementRect as observeElementRectDefault } from 
 import { useI18n } from 'vue-i18n'
 import type { Column } from './types'
 import Icon from '@/components/icons/Icon.vue'
+import {
+  readTableColumnLayoutPrefs,
+  writeTableColumnLayoutPrefs,
+  clearTableColumnLayoutPrefs
+} from '@/utils/tablePreferences'
 
 const { t } = useI18n()
 
@@ -471,6 +509,12 @@ interface Props {
   selectedKeys?: Array<string | number>
   /** Accessible label for a row selection checkbox. */
   selectionLabel?: string | ((row: any) => string)
+  /** Persist column width and column order preferences in localStorage under this key. */
+  columnPrefsKey?: string
+  /** Enable header drag-resize for column widths (defaults to true when columnPrefsKey is set). */
+  resizableColumns?: boolean
+  /** Enable header drag-and-drop column reordering (defaults to true when columnPrefsKey is set). */
+  reorderableColumns?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -481,8 +525,205 @@ const props = withDefaults(defineProps<Props>(), {
   defaultSortOrder: 'asc',
   serverSideSort: false,
   selectable: false,
-  selectedKeys: () => []
+  selectedKeys: () => [],
+  columnPrefsKey: '',
+  resizableColumns: undefined,
+  reorderableColumns: undefined
 })
+
+const columnResizeEnabled = computed(() =>
+  props.resizableColumns !== undefined ? props.resizableColumns : Boolean(props.columnPrefsKey)
+)
+const columnReorderEnabled = computed(() =>
+  props.reorderableColumns !== undefined ? props.reorderableColumns : Boolean(props.columnPrefsKey)
+)
+
+const customColumnWidths = ref<Record<string, number>>({})
+const customColumnOrder = ref<string[]>([])
+const draggingColumnKey = ref<string | null>(null)
+const dragOverColumnKey = ref<string | null>(null)
+let resizingActive = false
+let suppressNextHeaderClick = false
+
+const loadColumnLayoutPrefs = () => {
+  if (!props.columnPrefsKey) {
+    customColumnWidths.value = {}
+    customColumnOrder.value = []
+    return
+  }
+  const prefs = readTableColumnLayoutPrefs(props.columnPrefsKey)
+  customColumnWidths.value = prefs.widths
+  customColumnOrder.value = prefs.order
+}
+
+const persistColumnLayoutPrefs = () => {
+  if (!props.columnPrefsKey) return
+  writeTableColumnLayoutPrefs(props.columnPrefsKey, {
+    widths: { ...customColumnWidths.value },
+    order: [...customColumnOrder.value]
+  })
+}
+
+watch(() => props.columnPrefsKey, loadColumnLayoutPrefs, { immediate: true })
+
+const orderedColumns = computed<Column[]>(() => {
+  if (!columnReorderEnabled.value || customColumnOrder.value.length === 0) {
+    return props.columns
+  }
+  const selectCol = props.columns.find((c) => c.key === 'select')
+  const actionsCol = props.columns.find((c) => c.key === 'actions')
+  const middleCols = props.columns.filter((c) => c.key !== 'select' && c.key !== 'actions')
+  const byKey = new Map(middleCols.map((c) => [c.key, c]))
+  const arranged: Column[] = []
+  const used = new Set<string>()
+  for (const key of customColumnOrder.value) {
+    const col = byKey.get(key)
+    if (col && !used.has(key)) {
+      arranged.push(col)
+      used.add(key)
+    }
+  }
+  for (const col of middleCols) {
+    if (!used.has(col.key)) {
+      arranged.push(col)
+    }
+  }
+  return [
+    ...(selectCol ? [selectCol] : []),
+    ...arranged,
+    ...(actionsCol ? [actionsCol] : [])
+  ]
+})
+
+const hasCustomColumnLayout = computed(() =>
+  Object.keys(customColumnWidths.value).length > 0 || customColumnOrder.value.length > 0
+)
+
+const resetColumnLayout = () => {
+  customColumnWidths.value = {}
+  customColumnOrder.value = []
+  if (props.columnPrefsKey) {
+    clearTableColumnLayoutPrefs(props.columnPrefsKey)
+  }
+  nextTick(checkScrollable)
+}
+
+const isColumnResizable = (column: Column) =>
+  columnResizeEnabled.value && column.key !== 'select' && column.key !== 'actions'
+
+const isColumnReorderable = (column: Column) =>
+  columnReorderEnabled.value && column.key !== 'select' && column.key !== 'actions'
+
+const getColumnWidthStyle = (key: string) => {
+  const width = customColumnWidths.value[key]
+  if (!width) return undefined
+  return {
+    width: `${width}px`,
+    minWidth: `${width}px`,
+    maxWidth: `${width}px`
+  }
+}
+
+const handleHeaderClick = (column: Column) => {
+  if (suppressNextHeaderClick) {
+    suppressNextHeaderClick = false
+    return
+  }
+  if (column.sortable) {
+    handleSort(column.key)
+  }
+}
+
+const startColumnResize = (event: MouseEvent, columnKey: string) => {
+  const th = (event.currentTarget as HTMLElement | null)?.closest('th') as HTMLElement | null
+  if (!th) return
+  resizingActive = true
+  suppressNextHeaderClick = true
+  const startX = event.clientX
+  const startWidth = th.getBoundingClientRect().width
+
+  const onMouseMove = (moveEvent: MouseEvent) => {
+    if (!resizingActive) return
+    const delta = moveEvent.clientX - startX
+    const nextWidth = Math.max(64, Math.min(900, Math.round(startWidth + delta)))
+    customColumnWidths.value = {
+      ...customColumnWidths.value,
+      [columnKey]: nextWidth
+    }
+  }
+
+  const onMouseUp = () => {
+    resizingActive = false
+    window.removeEventListener('mousemove', onMouseMove)
+    window.removeEventListener('mouseup', onMouseUp)
+    document.body.style.userSelect = ''
+    document.body.style.cursor = ''
+    persistColumnLayoutPrefs()
+    nextTick(checkScrollable)
+    window.setTimeout(() => {
+      suppressNextHeaderClick = false
+    }, 50)
+  }
+
+  document.body.style.userSelect = 'none'
+  document.body.style.cursor = 'col-resize'
+  window.addEventListener('mousemove', onMouseMove)
+  window.addEventListener('mouseup', onMouseUp)
+}
+
+const handleColumnDragStart = (event: DragEvent, column: Column) => {
+  if (!isColumnReorderable(column) || resizingActive) {
+    event.preventDefault()
+    return
+  }
+  draggingColumnKey.value = column.key
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/plain', column.key)
+  }
+}
+
+const handleColumnDragOver = (event: DragEvent, column: Column) => {
+  if (!draggingColumnKey.value || !isColumnReorderable(column)) return
+  event.preventDefault()
+  if (event.dataTransfer) {
+    event.dataTransfer.dropEffect = 'move'
+  }
+  dragOverColumnKey.value = column.key
+}
+
+const handleColumnDragLeave = (column: Column) => {
+  if (dragOverColumnKey.value === column.key) {
+    dragOverColumnKey.value = null
+  }
+}
+
+const handleColumnDrop = (event: DragEvent, targetColumn: Column) => {
+  if (!draggingColumnKey.value || !isColumnReorderable(targetColumn)) return
+  event.preventDefault()
+  const sourceKey = draggingColumnKey.value
+  const targetKey = targetColumn.key
+  draggingColumnKey.value = null
+  dragOverColumnKey.value = null
+  if (sourceKey === targetKey) return
+
+  const middleKeys = orderedColumns.value
+    .filter((c) => c.key !== 'select' && c.key !== 'actions')
+    .map((c) => c.key)
+  const fromIdx = middleKeys.indexOf(sourceKey)
+  const toIdx = middleKeys.indexOf(targetKey)
+  if (fromIdx === -1 || toIdx === -1) return
+  const nextKeys = [...middleKeys]
+  const [moved] = nextKeys.splice(fromIdx, 1)
+  nextKeys.splice(toIdx, 0, moved)
+  customColumnOrder.value = nextKeys
+  persistColumnLayoutPrefs()
+}
+
+const handleColumnDragEnd = () => {
+  draggingColumnKey.value = null
+  dragOverColumnKey.value = null
+}
 
 const sortKey = ref<string>('')
 const sortOrder = ref<'asc' | 'desc'>('asc')
@@ -1089,6 +1330,25 @@ tbody tr:hover .sticky-col {
 
 .dark .is-scrollable .sticky-col-right::before {
   background: linear-gradient(to left, rgba(0, 0, 0, 0.2), transparent);
+}
+
+.col-resize-handle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 5;
+  transition: background-color 0.15s ease;
+}
+
+.col-resize-handle:hover {
+  background-color: rgba(245, 199, 107, 0.55);
+}
+
+.col-drop-target {
+  box-shadow: inset 2px 0 0 0 rgb(245 158 11);
 }
 </style>
 

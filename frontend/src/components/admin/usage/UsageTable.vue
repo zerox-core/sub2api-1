@@ -21,6 +21,7 @@
         :columns="columns"
         :data="data"
         :loading="loading"
+        column-prefs-key="admin-usage-table"
         :server-side-sort="serverSideSort"
         :default-sort-key="defaultSortKey"
         :default-sort-order="defaultSortOrder"
@@ -49,7 +50,18 @@
         </template>
 
         <template #cell-account="{ row }">
-          <span class="text-sm text-gray-900 dark:text-white">{{ row.account?.name || '-' }}</span>
+          <div class="inline-flex items-center gap-1.5">
+            <span class="text-sm text-gray-900 dark:text-white">{{ row.account?.name || '-' }}</span>
+            <button
+              v-if="row.account_id && row.group_id"
+              type="button"
+              class="rounded p-0.5 text-gray-400 transition-colors hover:bg-amber-50 hover:text-amber-600 dark:hover:bg-amber-500/15 dark:hover:text-amber-400"
+              title="切号 / 管理粘性会话"
+              @click.stop="openStickySwitchModal(row)"
+            >
+              <Icon name="sync" size="xs" class="h-3.5 w-3.5" />
+            </button>
+          </div>
         </template>
 
         <template #cell-model="{ row }">
@@ -545,6 +557,12 @@
       </div>
     </div>
   </Teleport>
+
+  <UsageStickySwitchModal
+    :show="stickySwitchVisible"
+    :row="stickySwitchRow"
+    @close="stickySwitchVisible = false"
+  />
 </template>
 
 <script setup lang="ts">
@@ -599,6 +617,7 @@ import DataTable from '@/components/common/DataTable.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import IpGeoCell from '@/components/common/IpGeoCell.vue'
 import Icon from '@/components/icons/Icon.vue'
+import UsageStickySwitchModal from './UsageStickySwitchModal.vue'
 import { fetchBatch, getEntry } from '@/utils/ipGeoLookup'
 import type { AdminUsageLog } from '@/types'
 import type { Column } from '@/components/common/types'
@@ -633,6 +652,12 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const appStore = useAppStore()
 const copiedRequestId = ref<string | null>(null)
+const stickySwitchVisible = ref(false)
+const stickySwitchRow = ref<AdminUsageLog | null>(null)
+const openStickySwitchModal = (row: AdminUsageLog) => {
+  stickySwitchRow.value = row
+  stickySwitchVisible.value = true
+}
 const showAccountBilling = props.showAccountBilling
 const showUpstreamEndpoint = props.showUpstreamEndpoint
 const ipGeoBatchLoading = ref(false)
