@@ -1,25 +1,32 @@
 <template>
   <AuthLayout>
     <div class="space-y-6">
-      <!-- Title -->
-      <div class="text-center">
-        <h2 class="text-2xl font-bold text-gray-900 dark:text-white">
+      <!-- Header -->
+      <div class="text-left">
+        <p class="font-mono text-[11px] font-medium uppercase tracking-[0.18em] text-[#E9C170]/85">
+          Member Access
+        </p>
+        <h2 class="mt-1.5 text-[22px] font-semibold tracking-tight text-white">
           {{ t('auth.welcomeBack') }}
         </h2>
-        <p class="mt-2 text-sm text-gray-500 dark:text-dark-400">
+        <p class="mt-1 text-[13px] text-zinc-400">
           {{ t('auth.signInToAccount') }}
         </p>
       </div>
       <!-- Login Form -->
       <form @submit.prevent="handleLogin" class="space-y-5">
         <!-- Email Input -->
-        <div>
+        <div class="group">
           <label for="email" class="input-label">
             {{ t('auth.emailLabel') }}
           </label>
           <div class="relative">
             <div class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5">
-              <Icon name="mail" size="md" class="text-gray-400 dark:text-dark-500" />
+              <Icon
+                name="mail"
+                size="md"
+                class="text-zinc-500 transition-colors group-focus-within:text-[#F2C978]"
+              />
             </div>
             <input
               id="email"
@@ -37,13 +44,26 @@
         </div>
 
         <!-- Password Input -->
-        <div>
-          <label for="password" class="input-label">
-            {{ t('auth.passwordLabel') }}
-          </label>
+        <div class="group">
+          <div class="mb-[0.45rem] flex items-center justify-between">
+            <label for="password" class="input-label !mb-0">
+              {{ t('auth.passwordLabel') }}
+            </label>
+            <router-link
+              v-if="passwordResetEnabled && !backendModeEnabled"
+              to="/forgot-password"
+              class="text-xs font-medium text-zinc-400 transition-colors hover:text-[#F2C978]"
+            >
+              {{ t('auth.forgotPassword') }}
+            </router-link>
+          </div>
           <div class="relative">
             <div class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5">
-              <Icon name="lock" size="md" class="text-gray-400 dark:text-dark-500" />
+              <Icon
+                name="lock"
+                size="md"
+                class="text-zinc-500 transition-colors group-focus-within:text-[#F2C978]"
+              />
             </div>
             <input
               id="password"
@@ -60,21 +80,11 @@
               type="button"
               @click="showPassword = !showPassword"
               :disabled="authActionDisabled"
-              class="absolute inset-y-0 right-0 flex items-center pr-3.5 text-gray-400 transition-colors hover:text-gray-600 dark:hover:text-dark-300"
+              class="absolute inset-y-0 right-0 flex items-center pr-3.5 text-zinc-500 transition-colors hover:text-zinc-200"
             >
               <Icon v-if="showPassword" name="eyeOff" size="md" />
               <Icon v-else name="eye" size="md" />
             </button>
-          </div>
-          <div class="mt-1 flex items-center justify-between">
-            <span></span>
-            <router-link
-              v-if="passwordResetEnabled && !backendModeEnabled"
-              to="/forgot-password"
-              class="text-sm font-medium text-primary-600 transition-colors hover:text-primary-500 dark:text-primary-400 dark:hover:text-primary-300"
-            >
-              {{ t('auth.forgotPassword') }}
-            </router-link>
           </div>
         </div>
 
@@ -198,11 +208,11 @@
 
     <!-- Footer -->
     <template v-if="!backendModeEnabled && publicSettingsLoaded && registrationEnabled" #footer>
-      <p class="text-gray-500 dark:text-dark-400">
+      <p class="text-zinc-400">
         {{ t('auth.dontHaveAccount') }}
         <router-link
           to="/register"
-          class="font-medium text-primary-600 transition-colors hover:text-primary-500 dark:text-primary-400 dark:hover:text-primary-300"
+          class="ml-1 font-medium text-[#F2C978] transition-colors hover:text-[#F8DFA5]"
         >
           {{ t('auth.signUp') }}
         </router-link>
@@ -406,6 +416,7 @@ onMounted(async () => {
     applyLoginAgreementSettings(settings)
   } catch (error) {
     console.error('Failed to load public settings:', error)
+    registrationEnabled.value = true
     loginAgreementEnabled.value = false
     agreementAccepted.value = true
   } finally {

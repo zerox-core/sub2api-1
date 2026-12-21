@@ -64,6 +64,13 @@ type User struct {
 	// 避免每请求查 DB。字段不持久化到数据库。
 	UserGroupRPMOverride *int
 
+	// 邀请来源与首兑奖励信息（由管理端用户列表按需批量填充，不存储在 users 表）。
+	InviterID              *int64
+	InviterEmail           string
+	InviterAffCode         string
+	FirstRebateTriggeredAt *time.Time
+	RateDiscountExpiresAt  *time.Time
+
 	APIKeys       []APIKey
 	Subscriptions []UserSubscription
 }

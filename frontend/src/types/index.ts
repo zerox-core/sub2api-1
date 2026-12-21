@@ -113,6 +113,12 @@ export interface AdminUser extends User {
   restrict_public_groups?: boolean
   // 当前并发数（仅管理员列表接口返回）
   current_concurrency?: number
+  // 邀请来源与首兑奖励状态（仅管理员列表接口返回）
+  inviter_id?: number | null
+  inviter_email?: string
+  inviter_aff_code?: string
+  first_rebate_triggered_at?: string | null
+  rate_discount_expires_at?: string | null
 }
 
 export interface LoginRequest {
@@ -158,6 +164,11 @@ export interface UserAffiliateDetail {
   user_id: number
   aff_code: string
   inviter_id?: number | null
+  inviter_aff_code?: string
+  first_redeem_eligible?: boolean
+  first_rebate_triggered_at?: string | null
+  rate_discount_multiplier?: number | null
+  rate_discount_expires_at?: string | null
   aff_count: number
   aff_quota: number
   aff_frozen_quota: number

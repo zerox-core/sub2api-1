@@ -48,6 +48,19 @@
               />
             </div>
 
+            <!-- Invite Source Filter (always visible for quick differentiation) -->
+            <div class="w-full sm:w-36">
+              <Select
+                v-model="filters.inviteSource"
+                :options="[
+                  { value: '', label: '全部来源' },
+                  { value: 'invited', label: '受邀注册' },
+                  { value: 'direct', label: '自然注册' }
+                ]"
+                @change="applyFilter"
+              />
+            </div>
+
             <!-- Group Filter (visible when enabled) -->
             <div v-if="visibleFilters.has('group')" class="w-full sm:w-44">
               <Select
@@ -595,6 +608,37 @@
             </div>
           </template>
 
+          <template #cell-invite_source="{ row }">
+            <div v-if="row.inviter_id" class="flex flex-col gap-0.5 text-xs">
+              <div class="flex items-center gap-1.5">
+                <span
+                  class="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+                >
+                  受邀
+                </span>
+                <span
+                  v-if="row.first_rebate_triggered_at"
+                  class="inline-flex items-center rounded-full bg-emerald-100 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300"
+                >
+                  已首兑返利
+                </span>
+                <span
+                  v-else
+                  class="inline-flex items-center rounded-full bg-gray-100 px-1.5 py-0.5 text-[11px] text-gray-600 dark:bg-dark-700 dark:text-dark-300"
+                >
+                  待首兑
+                </span>
+              </div>
+              <span
+                class="max-w-[180px] truncate text-gray-500 dark:text-dark-400"
+                :title="row.inviter_email || `#${row.inviter_id}`"
+              >
+                邀请人: {{ row.inviter_email || `#${row.inviter_id}` }}
+              </span>
+            </div>
+            <span v-else class="text-xs text-gray-400 dark:text-dark-500">自然注册</span>
+          </template>
+
           <template #cell-created_at="{ value }">
             <span class="text-sm text-gray-500 dark:text-dark-400">{{ formatDateTime(value) }}</span>
           </template>
@@ -900,6 +944,7 @@ const allColumns = computed<Column[]>(() => [
   { key: 'usage_antigravity', label: t('admin.users.columns.usageAntigravity'), sortable: false },
   { key: 'concurrency', label: t('admin.users.columns.concurrency'), sortable: true },
   { key: 'status', label: t('admin.users.columns.status'), sortable: true },
+  { key: 'invite_source', label: '邀请来源', sortable: false },
   { key: 'last_active_at', label: t('admin.users.columns.lastActive'), sortable: true },
   { key: 'last_used_at', label: t('admin.users.columns.lastUsed'), sortable: true },
   { key: 'created_at', label: t('admin.users.columns.created'), sortable: true },
@@ -1131,7 +1176,8 @@ const filters = reactive({
   role: '',
   status: '',
   group: '',  // group name for fuzzy match, '' = all
-  apiKeyGroup: null as number | null  // group id bound to the user's API keys, null = all
+  apiKeyGroup: null as number | null,  // group id bound to the user's API keys, null = all
+  inviteSource: '' as '' | 'invited' | 'direct'
 })
 const activeAttributeFilters = reactive<Record<number, string>>({})
 
@@ -1181,6 +1227,9 @@ const loadSavedFilters = () => {
       if (parsed.status) filters.status = parsed.status
       if (parsed.group) filters.group = parsed.group
       if (typeof parsed.apiKeyGroup === 'number') filters.apiKeyGroup = parsed.apiKeyGroup
+      if (parsed.inviteSource === 'invited' || parsed.inviteSource === 'direct') {
+        filters.inviteSource = parsed.inviteSource
+      }
       if (parsed.attributes) {
         Object.assign(activeAttributeFilters, parsed.attributes)
       }
@@ -1201,6 +1250,7 @@ const saveFiltersToStorage = () => {
       status: filters.status,
       group: filters.group,
       apiKeyGroup: filters.apiKeyGroup,
+      inviteSource: filters.inviteSource,
       attributes: activeAttributeFilters
     }
     localStorage.setItem(FILTER_VALUES_KEY, JSON.stringify(values))
@@ -1607,6 +1657,7 @@ const loadUsers = async () => {
         search: searchQuery.value || undefined,
         group_name: filters.group || undefined,
         api_key_group_id: filters.apiKeyGroup ?? undefined,
+        invite_source: filters.inviteSource || undefined,
         attributes: Object.keys(attrFilters).length > 0 ? attrFilters : undefined,
         // 始终请求 subscriptions：列隐藏时仍需用于 UserPlatformQuotaModal 的 active-subscription 警示 banner
         include_subscriptions: true,

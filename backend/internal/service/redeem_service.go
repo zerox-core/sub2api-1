@@ -613,13 +613,14 @@ func (s *RedeemService) tryAccrueAffiliateRebateForRedeem(ctx context.Context, u
 	if !s.affiliateService.IsEnabled(ctx) {
 		return
 	}
-	rebate, err := s.affiliateService.AccrueInviteRebate(ctx, userID, amount)
+	res, err := s.affiliateService.ApplyFirstRedeemReward(ctx, userID, amount)
 	if err != nil {
-		logger.LegacyPrintf("service.redeem", "[Redeem] affiliate rebate failed for user %d amount %.2f: %v", userID, amount, err)
+		logger.LegacyPrintf("service.redeem", "[Redeem] affiliate first-redeem reward failed for user %d amount %.2f: %v", userID, amount, err)
 		return
 	}
-	if rebate > 0 {
-		logger.LegacyPrintf("service.redeem", "[Redeem] affiliate rebate accrued %.8f for inviter of user %d", rebate, userID)
+	if res != nil && res.Applied {
+		logger.LegacyPrintf("service.redeem", "[Redeem] affiliate first-redeem reward granted for invitee=%d inviter=%d card=%d units=%d discount=%.2f",
+			userID, res.InviterID, res.RewardCardID, res.RewardCardUnits, res.DiscountMultiplier)
 	}
 }
 

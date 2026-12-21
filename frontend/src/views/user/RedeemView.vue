@@ -16,6 +16,13 @@
           <p class="mt-2 text-sm text-primary-100">
             {{ t('redeem.concurrency') }}: {{ user?.concurrency || 0 }} {{ t('redeem.requests') }}
           </p>
+          <div
+            v-if="activeRateDiscountExpiresAt"
+            class="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3.5 py-1 text-xs font-medium text-white backdrop-blur-sm"
+          >
+            <Icon name="gift" size="xs" class="text-amber-200" />
+            <span>受邀首充 9 折使用倍率生效中 · 截止 {{ formatDateTime(activeRateDiscountExpiresAt) }}</span>
+          </div>
         </div>
       </div>
 
@@ -23,6 +30,33 @@
       <div class="card">
         <div class="p-6">
           <form @submit.prevent="handleRedeem" class="space-y-5">
+            <!-- 受邀用户首次兑换：自动注入注册邀请码（仅首次生效） -->
+            <div
+              v-if="injectedInviteCode"
+              class="rounded-xl border border-amber-200 bg-amber-50/80 p-4 dark:border-amber-800/50 dark:bg-amber-900/20"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <label class="text-xs font-semibold text-amber-900 dark:text-amber-200">
+                  已自动注入邀请码（仅首次兑换生效）
+                </label>
+                <span
+                  class="rounded-full bg-amber-200/70 px-2 py-0.5 text-[11px] font-medium text-amber-900 dark:bg-amber-800/60 dark:text-amber-100"
+                >
+                  首充双向返利
+                </span>
+              </div>
+              <input
+                :value="injectedInviteCode"
+                type="text"
+                readonly
+                disabled
+                class="input mt-2 bg-white/80 font-mono text-sm font-semibold tracking-wider text-amber-900 dark:bg-dark-900/50 dark:text-amber-200"
+              />
+              <p class="mt-2 text-xs text-amber-800 dark:text-amber-300">
+                首次兑换余额码后自动触发：邀请人按每 ¥10 = 5M 比例获赠永久 GPT 通用奖励卡，您本人立即享受 24 小时 9 折使用倍率。
+              </p>
+            </div>
+
             <div>
               <label for="code" class="input-label">
                 {{ t('redeem.redeemCodeLabel') }}
@@ -371,7 +405,8 @@ import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
 import { useSubscriptionStore } from '@/stores/subscriptions'
-import { redeemAPI, authAPI, type RedeemHistoryItem } from '@/api'
+import { redeemAPI, authAPI, userAPI, type RedeemHistoryItem } from '@/api'
+import type { UserAffiliateDetail } from '@/types'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { formatDateTime } from '@/utils/format'
@@ -382,6 +417,28 @@ const appStore = useAppStore()
 const subscriptionStore = useSubscriptionStore()
 
 const user = computed(() => authStore.user)
+
+const affiliateDetail = ref<UserAffiliateDetail | null>(null)
+const injectedInviteCode = computed(() => {
+  if (!affiliateDetail.value?.first_redeem_eligible) return ''
+  return affiliateDetail.value.inviter_aff_code || ''
+})
+const activeRateDiscountExpiresAt = computed(() => {
+  const exp = affiliateDetail.value?.rate_discount_expires_at
+  if (!exp) return ''
+  const ts = Date.parse(exp)
+  if (Number.isNaN(ts) || ts <= Date.now()) return ''
+  return exp
+})
+
+const fetchAffiliateInviteStatus = async () => {
+  try {
+    affiliateDetail.value = await userAPI.getAffiliateDetail()
+  } catch {
+    // 推广功能关闭或获取失败时静默忽略，不影响兑换页主流程
+    affiliateDetail.value = null
+  }
+}
 
 const redeemCode = ref('')
 const submitting = ref(false)
@@ -507,8 +564,8 @@ const handleRedeem = async () => {
     // Clear the input
     redeemCode.value = ''
 
-    // Refresh history
-    await fetchHistory()
+    // Refresh history and first-redeem invite injection status
+    await Promise.all([fetchHistory(), fetchAffiliateInviteStatus()])
 
     // Show success toast
     appStore.showSuccess(t('redeem.codeRedeemSuccess'))
@@ -523,6 +580,7 @@ const handleRedeem = async () => {
 
 onMounted(async () => {
   fetchHistory()
+  fetchAffiliateInviteStatus()
   try {
     const settings = await authAPI.getPublicSettings()
     contactInfo.value = settings.contact_info || ''

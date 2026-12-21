@@ -50,7 +50,12 @@ type AdminUser struct {
 	GroupRates map[int64]float64 `json:"group_rates,omitempty"`
 	// RestrictPublicGroups 为 true 时，该用户仅可使用 allowed_groups 中列出的
 	// 公开分组。这是管理侧的权限开关，不下发给用户自身的接口。
-	RestrictPublicGroups bool `json:"restrict_public_groups"`
+	RestrictPublicGroups   bool       `json:"restrict_public_groups"`
+	InviterID              *int64     `json:"inviter_id,omitempty"`
+	InviterEmail           string     `json:"inviter_email,omitempty"`
+	InviterAffCode         string     `json:"inviter_aff_code,omitempty"`
+	FirstRebateTriggeredAt *time.Time `json:"first_rebate_triggered_at,omitempty"`
+	RateDiscountExpiresAt  *time.Time `json:"rate_discount_expires_at,omitempty"`
 }
 
 type APIKey struct {

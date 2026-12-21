@@ -957,19 +957,26 @@ ON CONFLICT (user_id) DO NOTHING`, userID, code)
 
 func queryAffiliateByUserID(ctx context.Context, client affiliateQueryExecer, userID int64) (*service.AffiliateSummary, error) {
 	rows, err := client.QueryContext(ctx, `
-SELECT user_id,
-       aff_code,
-       aff_code_custom,
-       aff_rebate_rate_percent,
-       inviter_id,
-       aff_count,
-       aff_quota::double precision,
-       aff_frozen_quota::double precision,
-       aff_history_quota::double precision,
-       created_at,
-       updated_at
-FROM user_affiliates
-WHERE user_id = $1`, userID)
+SELECT ua.user_id,
+       ua.aff_code,
+       ua.aff_code_custom,
+       ua.aff_rebate_rate_percent,
+       ua.inviter_id,
+       COALESCE(inv.aff_code, ''),
+       ua.aff_count,
+       ua.aff_quota::double precision,
+       ua.aff_frozen_quota::double precision,
+       ua.aff_history_quota::double precision,
+       ua.first_rebate_triggered_at,
+       ua.first_rebate_redeem_amount::double precision,
+       ua.first_rebate_card_id,
+       ua.rate_discount_multiplier::double precision,
+       ua.rate_discount_expires_at,
+       ua.created_at,
+       ua.updated_at
+FROM user_affiliates ua
+LEFT JOIN user_affiliates inv ON inv.user_id = ua.inviter_id
+WHERE ua.user_id = $1`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -984,16 +991,27 @@ WHERE user_id = $1`, userID)
 	var out service.AffiliateSummary
 	var inviterID sql.NullInt64
 	var rebateRate sql.NullFloat64
+	var firstRebateAt sql.NullTime
+	var firstRebateAmount sql.NullFloat64
+	var firstRebateCardID sql.NullInt64
+	var rateDiscountMultiplier sql.NullFloat64
+	var rateDiscountExpiresAt sql.NullTime
 	if err := rows.Scan(
 		&out.UserID,
 		&out.AffCode,
 		&out.AffCodeCustom,
 		&rebateRate,
 		&inviterID,
+		&out.InviterAffCode,
 		&out.AffCount,
 		&out.AffQuota,
 		&out.AffFrozenQuota,
 		&out.AffHistoryQuota,
+		&firstRebateAt,
+		&firstRebateAmount,
+		&firstRebateCardID,
+		&rateDiscountMultiplier,
+		&rateDiscountExpiresAt,
 		&out.CreatedAt,
 		&out.UpdatedAt,
 	); err != nil {
@@ -1005,6 +1023,26 @@ WHERE user_id = $1`, userID)
 	if rebateRate.Valid {
 		v := rebateRate.Float64
 		out.AffRebateRatePercent = &v
+	}
+	if firstRebateAt.Valid {
+		t := firstRebateAt.Time
+		out.FirstRebateTriggeredAt = &t
+	}
+	if firstRebateAmount.Valid {
+		v := firstRebateAmount.Float64
+		out.FirstRebateRedeemAmount = &v
+	}
+	if firstRebateCardID.Valid {
+		v := firstRebateCardID.Int64
+		out.FirstRebateCardID = &v
+	}
+	if rateDiscountMultiplier.Valid {
+		v := rateDiscountMultiplier.Float64
+		out.RateDiscountMultiplier = &v
+	}
+	if rateDiscountExpiresAt.Valid {
+		t := rateDiscountExpiresAt.Time
+		out.RateDiscountExpiresAt = &t
 	}
 	return &out, nil
 }
@@ -1392,4 +1430,163 @@ func scanInt64(ctx context.Context, client affiliateQueryExecer, query string, a
 		return 0, err
 	}
 	return v, nil
+}
+
+// ApplyFirstRedeemReward 在单事务内原子执行受邀用户首次余额兑换双向奖励：
+// 1. 仅当 user_affiliates.inviter_id IS NOT NULL 且 first_rebate_triggered_at IS NULL 时标记首兑并写入 24h 9 折倍率；
+// 2. 向邀请方发放一张永久有效的 GPT 通用奖励卡（grant_operation_id 幂等防重）；
+// 3. 回写 first_rebate_card_id。
+func (r *affiliateRepository) ApplyFirstRedeemReward(ctx context.Context, params service.AffiliateFirstRedeemRewardParams) (*service.AffiliateFirstRedeemRewardResult, error) {
+	if params.InviteeUserID <= 0 || params.RedeemAmount <= 0 || params.RewardCardUnits <= 0 {
+		return &service.AffiliateFirstRedeemRewardResult{Applied: false}, nil
+	}
+
+	result := &service.AffiliateFirstRedeemRewardResult{
+		RewardCardUnits:    params.RewardCardUnits,
+		DiscountMultiplier: params.DiscountMultiplier,
+		DiscountExpiresAt:  params.DiscountExpiresAt,
+	}
+
+	err := r.withTx(ctx, func(txCtx context.Context, txClient *dbent.Client) error {
+		rows, err := txClient.QueryContext(txCtx, `
+UPDATE user_affiliates
+SET first_rebate_triggered_at = $2,
+    first_rebate_redeem_amount = $3,
+    rate_discount_multiplier = $4,
+    rate_discount_expires_at = $5,
+    updated_at = NOW()
+WHERE user_id = $1
+  AND inviter_id IS NOT NULL
+  AND first_rebate_triggered_at IS NULL
+RETURNING inviter_id`,
+			params.InviteeUserID,
+			params.TriggeredAt,
+			params.RedeemAmount,
+			params.DiscountMultiplier,
+			params.DiscountExpiresAt,
+		)
+		if err != nil {
+			return fmt.Errorf("mark first redeem reward: %w", err)
+		}
+		var inviterID int64
+		if !rows.Next() {
+			_ = rows.Close()
+			return nil
+		}
+		if err := rows.Scan(&inviterID); err != nil {
+			_ = rows.Close()
+			return fmt.Errorf("scan inviter_id: %w", err)
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+		if inviterID <= 0 {
+			return nil
+		}
+
+		cardRows, err := txClient.QueryContext(txCtx, `
+INSERT INTO user_model_token_cards
+    (user_id, title, display_label, card_code, theme, source, grant_operation_id,
+     model_patterns, platforms, total_units, priority, status, weight_policy_version, expires_at)
+VALUES ($1, $2, 'GPT 通用', NULLIF($3, ''), 'obsidian-gold', 'affiliate_rebate', NULLIF($4, ''),
+        '["gpt-*"]'::jsonb, '[]'::jsonb, $5, 0, 'active', 1, NULL)
+ON CONFLICT (grant_operation_id) WHERE grant_operation_id IS NOT NULL DO NOTHING
+RETURNING id`,
+			inviterID,
+			params.RewardCardTitle,
+			params.RewardCardCode,
+			params.GrantOperationID,
+			params.RewardCardUnits,
+		)
+		if err != nil {
+			return fmt.Errorf("insert affiliate reward card: %w", err)
+		}
+		var cardID int64
+		if cardRows.Next() {
+			if err := cardRows.Scan(&cardID); err != nil {
+				_ = cardRows.Close()
+				return fmt.Errorf("scan affiliate reward card id: %w", err)
+			}
+		}
+		if err := cardRows.Close(); err != nil {
+			return err
+		}
+
+		if cardID > 0 {
+			if _, err := txClient.ExecContext(txCtx,
+				`UPDATE user_affiliates SET first_rebate_card_id = $1, updated_at = NOW() WHERE user_id = $2`,
+				cardID, params.InviteeUserID,
+			); err != nil {
+				return fmt.Errorf("link first_rebate_card_id: %w", err)
+			}
+		}
+
+		result.Applied = true
+		result.InviterID = inviterID
+		result.RewardCardID = cardID
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+// GetUsersInviteInfoBatch 批量查询用户的邀请来源、首兑触发状态及限时折扣到期时间。
+func (r *affiliateRepository) GetUsersInviteInfoBatch(ctx context.Context, userIDs []int64) (map[int64]*service.UserInviteInfo, error) {
+	out := make(map[int64]*service.UserInviteInfo, len(userIDs))
+	if len(userIDs) == 0 {
+		return out, nil
+	}
+	client := clientFromContext(ctx, r.client)
+	rows, err := client.QueryContext(ctx, `
+SELECT ua.user_id,
+       ua.inviter_id,
+       COALESCE(inv_u.email, ''),
+       COALESCE(inv_ua.aff_code, ''),
+       ua.first_rebate_triggered_at,
+       ua.rate_discount_expires_at
+FROM user_affiliates ua
+LEFT JOIN users inv_u ON inv_u.id = ua.inviter_id
+LEFT JOIN user_affiliates inv_ua ON inv_ua.user_id = ua.inviter_id
+WHERE ua.user_id = ANY($1)`, pq.Array(userIDs))
+	if err != nil {
+		return nil, fmt.Errorf("batch query users invite info: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	for rows.Next() {
+		var item service.UserInviteInfo
+		var inviterID sql.NullInt64
+		var firstRebateAt sql.NullTime
+		var discountExpiresAt sql.NullTime
+		if err := rows.Scan(
+			&item.UserID,
+			&inviterID,
+			&item.InviterEmail,
+			&item.InviterAffCode,
+			&firstRebateAt,
+			&discountExpiresAt,
+		); err != nil {
+			return nil, err
+		}
+		if inviterID.Valid {
+			v := inviterID.Int64
+			item.InviterID = &v
+		}
+		if firstRebateAt.Valid {
+			t := firstRebateAt.Time
+			item.FirstRebateTriggeredAt = &t
+		}
+		if discountExpiresAt.Valid {
+			t := discountExpiresAt.Time
+			item.RateDiscountExpiresAt = &t
+		}
+		copied := item
+		out[item.UserID] = &copied
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }

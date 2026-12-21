@@ -566,6 +566,17 @@ func (r *userRepository) ListWithFilters(ctx context.Context, params pagination.
 		))
 	}
 
+	switch strings.ToLower(strings.TrimSpace(filters.InviteSource)) {
+	case "invited":
+		q = q.Where(predicate.User(func(s *entsql.Selector) {
+			s.Where(entsql.ExprP("EXISTS (SELECT 1 FROM user_affiliates ua WHERE ua.user_id = " + s.C(dbuser.FieldID) + " AND ua.inviter_id IS NOT NULL)"))
+		}))
+	case "direct":
+		q = q.Where(predicate.User(func(s *entsql.Selector) {
+			s.Where(entsql.ExprP("NOT EXISTS (SELECT 1 FROM user_affiliates ua WHERE ua.user_id = " + s.C(dbuser.FieldID) + " AND ua.inviter_id IS NOT NULL)"))
+		}))
+	}
+
 	// If attribute filters are specified, we need to filter by user IDs first
 	var allowedUserIDs []int64
 	if len(filters.Attributes) > 0 {
@@ -643,7 +654,76 @@ func (r *userRepository) ListWithFilters(ctx context.Context, params pagination.
 		}
 	}
 
+	if inviteInfoByUser, inviteErr := r.loadInviteInfo(ctx, userIDs); inviteErr == nil {
+		for id, u := range userMap {
+			if info, ok := inviteInfoByUser[id]; ok && info != nil {
+				u.InviterID = info.InviterID
+				u.InviterEmail = info.InviterEmail
+				u.InviterAffCode = info.InviterAffCode
+				u.FirstRebateTriggeredAt = info.FirstRebateTriggeredAt
+				u.RateDiscountExpiresAt = info.RateDiscountExpiresAt
+			}
+		}
+	}
+
 	return outUsers, paginationResultFromTotal(int64(total), params), nil
+}
+
+func (r *userRepository) loadInviteInfo(ctx context.Context, userIDs []int64) (map[int64]*service.UserInviteInfo, error) {
+	out := make(map[int64]*service.UserInviteInfo, len(userIDs))
+	if len(userIDs) == 0 || r.sql == nil {
+		return out, nil
+	}
+	rows, err := r.sql.QueryContext(ctx, `
+SELECT ua.user_id,
+       ua.inviter_id,
+       COALESCE(inv_u.email, ''),
+       COALESCE(inv_ua.aff_code, ''),
+       ua.first_rebate_triggered_at,
+       ua.rate_discount_expires_at
+FROM user_affiliates ua
+LEFT JOIN users inv_u ON inv_u.id = ua.inviter_id
+LEFT JOIN user_affiliates inv_ua ON inv_ua.user_id = ua.inviter_id
+WHERE ua.user_id = ANY($1)`, pq.Array(userIDs))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	for rows.Next() {
+		var item service.UserInviteInfo
+		var inviterID sql.NullInt64
+		var firstRebateAt sql.NullTime
+		var discountExpiresAt sql.NullTime
+		if err := rows.Scan(
+			&item.UserID,
+			&inviterID,
+			&item.InviterEmail,
+			&item.InviterAffCode,
+			&firstRebateAt,
+			&discountExpiresAt,
+		); err != nil {
+			return nil, err
+		}
+		if inviterID.Valid {
+			v := inviterID.Int64
+			item.InviterID = &v
+		}
+		if firstRebateAt.Valid {
+			t := firstRebateAt.Time
+			item.FirstRebateTriggeredAt = &t
+		}
+		if discountExpiresAt.Valid {
+			t := discountExpiresAt.Time
+			item.RateDiscountExpiresAt = &t
+		}
+		copied := item
+		out[item.UserID] = &copied
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func userListOrder(params pagination.PaginationParams) []func(*entsql.Selector) {

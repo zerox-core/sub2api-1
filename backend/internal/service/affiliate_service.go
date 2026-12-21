@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"time"
@@ -30,7 +31,46 @@ const (
 	// 12-char codes and admin-customized codes (e.g. "VIP2026").
 	AffiliateCodeMinLength = 4
 	AffiliateCodeMaxLength = 32
+
+	// 邀请首兑返利配置：每充值兑换 10 元奖励 5M eToken（按比例折算为 500,000 eToken / 元，
+	// 低于 10 元同样按比例发放），永久有效 GPT 通用卡；被邀请人获得 24 小时 9 折使用倍率。
+	AffiliateFirstRedeemETokensPerYuan     = 500_000
+	AffiliateFirstRedeemDiscountMultiplier = 0.90
+	AffiliateFirstRedeemDiscountDuration   = 24 * time.Hour
 )
+
+// ComputeAffiliateFirstRedeemCardUnits 根据首次兑换金额按比例计算发放给邀请方的奖励卡 units。
+// 规则：每 10 元 = 5M eToken（1 eToken = RewardUnitsPerToken = 10 units），即 5,000,000 units/元。
+func ComputeAffiliateFirstRedeemCardUnits(amount float64) int64 {
+	if amount <= 0 || math.IsNaN(amount) || math.IsInf(amount, 0) {
+		return 0
+	}
+	eTokens := int64(math.Round(amount * float64(AffiliateFirstRedeemETokensPerYuan)))
+	if eTokens < 1 {
+		eTokens = 1
+	}
+	if eTokens > math.MaxInt64/RewardUnitsPerToken {
+		return math.MaxInt64
+	}
+	return eTokens * RewardUnitsPerToken
+}
+
+// FormatAffiliateRewardCardTitle 格式化邀请首充返利奖励卡标题（如 "邀请首充返利 · 5M GPT通用卡"）。
+func FormatAffiliateRewardCardTitle(totalUnits int64) string {
+	tokens := float64(totalUnits) / float64(RewardUnitsPerToken)
+	var label string
+	switch {
+	case tokens >= 1_000_000:
+		v := tokens / 1_000_000
+		label = strings.TrimRight(strings.TrimRight(fmt.Sprintf("%.2f", v), "0"), ".") + "M"
+	case tokens >= 1_000:
+		v := tokens / 1_000
+		label = strings.TrimRight(strings.TrimRight(fmt.Sprintf("%.1f", v), "0"), ".") + "K"
+	default:
+		label = fmt.Sprintf("%d", int64(math.Round(tokens)))
+	}
+	return fmt.Sprintf("邀请首充返利 · %s GPT通用卡", label)
+}
 
 // affiliateCodeValidChar accepts uppercase letters, digits, underscore and dash.
 // All input passes through strings.ToUpper before validation, so lowercase from
@@ -63,17 +103,23 @@ func isValidAffiliateCodeFormat(code string) bool {
 }
 
 type AffiliateSummary struct {
-	UserID               int64     `json:"user_id"`
-	AffCode              string    `json:"aff_code"`
-	AffCodeCustom        bool      `json:"aff_code_custom"`
-	AffRebateRatePercent *float64  `json:"aff_rebate_rate_percent,omitempty"`
-	InviterID            *int64    `json:"inviter_id,omitempty"`
-	AffCount             int       `json:"aff_count"`
-	AffQuota             float64   `json:"aff_quota"`
-	AffFrozenQuota       float64   `json:"aff_frozen_quota"`
-	AffHistoryQuota      float64   `json:"aff_history_quota"`
-	CreatedAt            time.Time `json:"created_at"`
-	UpdatedAt            time.Time `json:"updated_at"`
+	UserID                  int64      `json:"user_id"`
+	AffCode                 string     `json:"aff_code"`
+	AffCodeCustom           bool       `json:"aff_code_custom"`
+	AffRebateRatePercent    *float64   `json:"aff_rebate_rate_percent,omitempty"`
+	InviterID               *int64     `json:"inviter_id,omitempty"`
+	InviterAffCode          string     `json:"inviter_aff_code,omitempty"`
+	AffCount                int        `json:"aff_count"`
+	AffQuota                float64    `json:"aff_quota"`
+	AffFrozenQuota          float64    `json:"aff_frozen_quota"`
+	AffHistoryQuota         float64    `json:"aff_history_quota"`
+	FirstRebateTriggeredAt  *time.Time `json:"first_rebate_triggered_at,omitempty"`
+	FirstRebateRedeemAmount *float64   `json:"first_rebate_redeem_amount,omitempty"`
+	FirstRebateCardID       *int64     `json:"first_rebate_card_id,omitempty"`
+	RateDiscountMultiplier  *float64   `json:"rate_discount_multiplier,omitempty"`
+	RateDiscountExpiresAt   *time.Time `json:"rate_discount_expires_at,omitempty"`
+	CreatedAt               time.Time  `json:"created_at"`
+	UpdatedAt               time.Time  `json:"updated_at"`
 }
 
 type AffiliateInvitee struct {
@@ -85,18 +131,60 @@ type AffiliateInvitee struct {
 }
 
 type AffiliateDetail struct {
-	UserID          int64   `json:"user_id"`
-	AffCode         string  `json:"aff_code"`
-	InviterID       *int64  `json:"inviter_id,omitempty"`
-	AffCount        int     `json:"aff_count"`
-	AffQuota        float64 `json:"aff_quota"`
-	AffFrozenQuota  float64 `json:"aff_frozen_quota"`
-	AffHistoryQuota float64 `json:"aff_history_quota"`
+	UserID                 int64      `json:"user_id"`
+	AffCode                string     `json:"aff_code"`
+	InviterID              *int64     `json:"inviter_id,omitempty"`
+	InviterAffCode         string     `json:"inviter_aff_code,omitempty"`
+	FirstRedeemEligible    bool       `json:"first_redeem_eligible"`
+	FirstRebateTriggeredAt *time.Time `json:"first_rebate_triggered_at,omitempty"`
+	RateDiscountMultiplier *float64   `json:"rate_discount_multiplier,omitempty"`
+	RateDiscountExpiresAt  *time.Time `json:"rate_discount_expires_at,omitempty"`
+	AffCount               int        `json:"aff_count"`
+	AffQuota               float64    `json:"aff_quota"`
+	AffFrozenQuota         float64    `json:"aff_frozen_quota"`
+	AffHistoryQuota        float64    `json:"aff_history_quota"`
 	// EffectiveRebateRatePercent 是当前用户作为邀请人时实际生效的返利比例：
 	// 优先用户自己的专属比例（aff_rebate_rate_percent），否则回退到全局比例。
 	// 用于在用户的 /affiliate 页面直观展示「分享后能拿到多少」。
 	EffectiveRebateRatePercent float64            `json:"effective_rebate_rate_percent"`
 	Invitees                   []AffiliateInvitee `json:"invitees"`
+}
+
+type AffiliateFirstRedeemRewardParams struct {
+	InviteeUserID      int64
+	RedeemAmount       float64
+	RewardCardUnits    int64
+	RewardCardTitle    string
+	RewardCardCode     string
+	GrantOperationID   string
+	DiscountMultiplier float64
+	DiscountExpiresAt  time.Time
+	TriggeredAt        time.Time
+}
+
+type AffiliateFirstRedeemRewardResult struct {
+	Applied            bool
+	InviterID          int64
+	RewardCardID       int64
+	RewardCardUnits    int64
+	DiscountMultiplier float64
+	DiscountExpiresAt  time.Time
+}
+
+type UserInviteInfo struct {
+	UserID                 int64      `json:"user_id"`
+	InviterID              *int64     `json:"inviter_id,omitempty"`
+	InviterEmail           string     `json:"inviter_email,omitempty"`
+	InviterAffCode         string     `json:"inviter_aff_code,omitempty"`
+	FirstRebateTriggeredAt *time.Time `json:"first_rebate_triggered_at,omitempty"`
+	RateDiscountExpiresAt  *time.Time `json:"rate_discount_expires_at,omitempty"`
+}
+
+// AffiliateFirstRedeemRepository 是 AffiliateRepository 的可选扩展接口，
+// 负责首次兑换双向奖励（永久 GPT 奖励卡 + 24h 9 折倍率）与管理端批量邀请来源查询。
+type AffiliateFirstRedeemRepository interface {
+	ApplyFirstRedeemReward(ctx context.Context, params AffiliateFirstRedeemRewardParams) (*AffiliateFirstRedeemRewardResult, error)
+	GetUsersInviteInfoBatch(ctx context.Context, userIDs []int64) (map[int64]*UserInviteInfo, error)
 }
 
 type AffiliateRepository interface {
@@ -277,17 +365,74 @@ func (s *AffiliateService) GetAffiliateDetail(ctx context.Context, userID int64)
 	if err != nil {
 		return nil, err
 	}
-	return &AffiliateDetail{
+	detail := &AffiliateDetail{
 		UserID:                     summary.UserID,
 		AffCode:                    summary.AffCode,
 		InviterID:                  summary.InviterID,
+		InviterAffCode:             summary.InviterAffCode,
+		FirstRedeemEligible:        s.IsEnabled(ctx) && summary.InviterID != nil && *summary.InviterID > 0 && summary.FirstRebateTriggeredAt == nil && summary.InviterAffCode != "",
+		FirstRebateTriggeredAt:     summary.FirstRebateTriggeredAt,
 		AffCount:                   summary.AffCount,
 		AffQuota:                   summary.AffQuota,
 		AffFrozenQuota:             summary.AffFrozenQuota,
 		AffHistoryQuota:            summary.AffHistoryQuota,
 		EffectiveRebateRatePercent: s.resolveRebateRatePercent(ctx, summary),
 		Invitees:                   invitees,
-	}, nil
+	}
+	if summary.RateDiscountMultiplier != nil && summary.RateDiscountExpiresAt != nil && summary.RateDiscountExpiresAt.After(time.Now()) {
+		detail.RateDiscountMultiplier = summary.RateDiscountMultiplier
+		detail.RateDiscountExpiresAt = summary.RateDiscountExpiresAt
+	}
+	return detail, nil
+}
+
+// ApplyFirstRedeemReward 受邀用户首次余额兑换时触发双向奖励：
+// 1. 邀请方按每 10 元 = 5M eToken 比例获得永久有效 GPT 通用奖励卡（不足 10 元按比例发放）；
+// 2. 被邀请人获得从兑换时刻起 24 小时 9 折使用倍率；
+// 3. 同一被邀请人仅触发一次，后续兑换不再重复触发。
+func (s *AffiliateService) ApplyFirstRedeemReward(ctx context.Context, inviteeUserID int64, redeemAmount float64) (*AffiliateFirstRedeemRewardResult, error) {
+	if s == nil || s.repo == nil {
+		return nil, nil
+	}
+	if inviteeUserID <= 0 || redeemAmount <= 0 || math.IsNaN(redeemAmount) || math.IsInf(redeemAmount, 0) {
+		return nil, nil
+	}
+	if !s.IsEnabled(ctx) {
+		return nil, nil
+	}
+	firstRedeemRepo, ok := s.repo.(AffiliateFirstRedeemRepository)
+	if !ok {
+		return nil, nil
+	}
+
+	units := ComputeAffiliateFirstRedeemCardUnits(redeemAmount)
+	if units <= 0 {
+		return nil, nil
+	}
+	now := time.Now().UTC()
+	return firstRedeemRepo.ApplyFirstRedeemReward(ctx, AffiliateFirstRedeemRewardParams{
+		InviteeUserID:      inviteeUserID,
+		RedeemAmount:       redeemAmount,
+		RewardCardUnits:    units,
+		RewardCardTitle:    FormatAffiliateRewardCardTitle(units),
+		RewardCardCode:     GenerateRewardCardCode(now),
+		GrantOperationID:   fmt.Sprintf("aff_first_redeem:%d", inviteeUserID),
+		DiscountMultiplier: AffiliateFirstRedeemDiscountMultiplier,
+		DiscountExpiresAt:  now.Add(AffiliateFirstRedeemDiscountDuration),
+		TriggeredAt:        now,
+	})
+}
+
+// GetUsersInviteInfoBatch 批量获取用户的邀请来源与首兑奖励状态（供管理员用户列表展示）。
+func (s *AffiliateService) GetUsersInviteInfoBatch(ctx context.Context, userIDs []int64) (map[int64]*UserInviteInfo, error) {
+	if s == nil || s.repo == nil || len(userIDs) == 0 {
+		return map[int64]*UserInviteInfo{}, nil
+	}
+	firstRedeemRepo, ok := s.repo.(AffiliateFirstRedeemRepository)
+	if !ok {
+		return map[int64]*UserInviteInfo{}, nil
+	}
+	return firstRedeemRepo.GetUsersInviteInfoBatch(ctx, userIDs)
 }
 
 func (s *AffiliateService) BindInviterByCode(ctx context.Context, userID int64, rawCode string) error {

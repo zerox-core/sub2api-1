@@ -398,3 +398,38 @@ func (r *userGroupRateRepository) DeleteByUserID(ctx context.Context, userID int
 	_, err := r.sql.ExecContext(ctx, `DELETE FROM user_group_rate_multipliers WHERE user_id = $1`, userID)
 	return err
 }
+
+// GetActiveRateDiscount 查询用户当前生效中的限时倍率折扣（如受邀首兑 24h 9 折）。
+// 无生效折扣时返回 (1.0, nil, nil)。
+func (r *userGroupRateRepository) GetActiveRateDiscount(ctx context.Context, userID int64) (float64, *time.Time, error) {
+	if r == nil || r.sql == nil || userID <= 0 {
+		return 1.0, nil, nil
+	}
+	rows, err := r.sql.QueryContext(ctx, `
+SELECT rate_discount_multiplier::double precision, rate_discount_expires_at
+FROM user_affiliates
+WHERE user_id = $1
+  AND rate_discount_multiplier IS NOT NULL
+  AND rate_discount_multiplier > 0
+  AND rate_discount_multiplier < 1
+  AND rate_discount_expires_at IS NOT NULL
+  AND rate_discount_expires_at > NOW()
+LIMIT 1`, userID)
+	if err != nil {
+		return 1.0, nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	if !rows.Next() {
+		return 1.0, nil, rows.Err()
+	}
+	var multiplier sql.NullFloat64
+	var expiresAt sql.NullTime
+	if err := rows.Scan(&multiplier, &expiresAt); err != nil {
+		return 1.0, nil, err
+	}
+	if !multiplier.Valid || !expiresAt.Valid || multiplier.Float64 <= 0 || multiplier.Float64 >= 1 {
+		return 1.0, nil, nil
+	}
+	exp := expiresAt.Time
+	return multiplier.Float64, &exp, nil
+}

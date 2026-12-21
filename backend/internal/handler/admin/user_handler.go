@@ -133,11 +133,12 @@ func (h *UserHandler) List(c *gin.Context) {
 	}
 
 	filters := service.UserListFilters{
-		Status:     c.Query("status"),
-		Role:       c.Query("role"),
-		Search:     search,
-		GroupName:  strings.TrimSpace(c.Query("group_name")),
-		Attributes: parseAttributeFilters(c),
+		Status:       c.Query("status"),
+		Role:         c.Query("role"),
+		Search:       search,
+		GroupName:    strings.TrimSpace(c.Query("group_name")),
+		InviteSource: strings.ToLower(strings.TrimSpace(c.Query("invite_source"))),
+		Attributes:   parseAttributeFilters(c),
 	}
 	if raw := strings.TrimSpace(c.Query("api_key_group_id")); raw != "" {
 		if id, parseErr := strconv.ParseInt(raw, 10, 64); parseErr == nil && id > 0 {
