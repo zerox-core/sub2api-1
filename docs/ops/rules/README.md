@@ -1,6 +1,6 @@
 # ZeroX Core Sub2API 运维规则与手册
 
-本目录是 `api.zeroxcore.tech` 生产集群（东京主节点 + 北京副节点）的唯一运维基准文档，所有部署、路由变更、排障与账号操作均须遵循本目录规范。
+本目录是 `api.zeroxcore.tech` 生产集群（东京主节点 + 北京副节点）的唯一运维基准文档，所有部署、路由变更、补号、排障与账号操作均须遵循本目录规范。
 
 ## 1. 双机生产拓扑
 
@@ -29,3 +29,4 @@
 - [02-deploy-and-sync.md](./02-deploy-and-sync.md) - Git 仓库同步、前后端打包发布、容器回滚与数据库变更规范
 - [03-troubleshooting-and-alerts.md](./03-troubleshooting-and-alerts.md) - 延迟/报错排障剧本、邮件告警配置与证书续期检查
 - [04-security-redlines.md](./04-security-redlines.md) - 安全红线、只读先行与变更回读验证纪律
+- [05-account-replenishment.md](./05-account-replenishment.md) - OpenAI OAuth Plus 补号入库标准、分组挂载、A/B 出口分配与坏号下线
