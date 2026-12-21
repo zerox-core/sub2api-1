@@ -180,7 +180,7 @@ export default {
     channels: 'Channels',
     availableChannels: 'Available Channels',
     modelPlaza: 'Model Plaza',
-    subscriptions: 'Subscriptions',
+    subscriptions: 'Software Quotas',
     accounts: 'Accounts',
     plugins: 'Plugins',
     proxies: 'Proxies',

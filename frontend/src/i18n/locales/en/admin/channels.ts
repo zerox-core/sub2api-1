@@ -708,8 +708,8 @@ export default {
         result: 'Completed: {success} succeeded, {failed} failed',
         itemFailed: 'Action failed'
       },
-      title: 'Subscription Management',
-      description: 'Manage user subscriptions and quota limits',
+      title: 'Software Quotas',
+      description: 'Manage software auto-registration and quota limits (Admin only)',
       assignSubscription: 'Assign Subscription',
       adjustSubscription: 'Adjust Subscription',
       revokeSubscription: 'Revoke Subscription',

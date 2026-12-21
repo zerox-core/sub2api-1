@@ -1,5 +1,5 @@
 <template>
-  <div v-if="pageTitle || docUrl || (user && modelPlazaEnabled) || (user && subscriptionFeatureEnabled)" class="console-subbar">
+  <div v-if="pageTitle || docUrl || (user && modelPlazaEnabled)" class="console-subbar">
     <div class="page-wrap console-subbar-inner">
       <div class="flex min-w-0 items-center gap-2.5">
         <h1 class="truncate text-sm font-semibold text-[var(--text)]" :title="pageDescription || pageTitle">
@@ -32,8 +32,6 @@
           <Icon name="grid" size="xs" />
           <span class="hidden sm:inline">{{ t('nav.modelPlaza') }}</span>
         </router-link>
-
-        <SubscriptionProgressMini v-if="user && subscriptionFeatureEnabled" />
       </div>
     </div>
   </div>
@@ -45,7 +43,6 @@ import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAppStore, useAuthStore } from '@/stores'
 import { useAdminSettingsStore } from '@/stores/adminSettings'
-import SubscriptionProgressMini from '@/components/common/SubscriptionProgressMini.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { sanitizeUrl } from '@/utils/url'
 import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
@@ -61,7 +58,6 @@ const adminSettingsStore = useAdminSettingsStore()
 const user = computed(() => authStore.user)
 const docUrl = computed(() => sanitizeUrl(appStore.docUrl))
 const modelPlazaEnabled = computed(() => isFeatureFlagEnabled(FeatureFlags.modelPlaza))
-const subscriptionFeatureEnabled = computed(() => isFeatureFlagEnabled(FeatureFlags.subscription))
 
 const routeMetaKeys = computed(() =>
   resolveRouteMetaKeys(route, {

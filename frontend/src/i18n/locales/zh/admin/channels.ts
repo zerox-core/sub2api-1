@@ -708,8 +708,8 @@ export default {
         result: '处理完成：成功 {success} 条，失败 {failed} 条',
         itemFailed: '操作失败'
       },
-      title: '订阅管理',
-      description: '管理用户订阅和配额限制',
+      title: '软件配额',
+      description: '管理软件自动注册与配额限制（仅管理员可见）',
       assignSubscription: '分配订阅',
       adjustSubscription: '调整订阅',
       revokeSubscription: '撤销订阅',

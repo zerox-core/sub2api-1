@@ -63,14 +63,17 @@ describe('AppSidebar header styles', () => {
   })
 })
 
-describe('AppSidebar subscription feature flag', () => {
-  it('gates the My Subscriptions entry behind the subscription public-settings flag', () => {
-    expect(componentSource).toContain('const flagSubscription = makeSidebarFlag(FeatureFlags.subscription)')
-    expect(componentSource).toMatch(/path: '\/subscriptions'[^\n]*featureFlag: flagSubscription/)
+describe('AppSidebar navigation visibility', () => {
+  it('removes user My Subscriptions, promo codes, and redundant top-bar entries from the sidebar', () => {
+    expect(componentSource).not.toContain("path: '/subscriptions'")
+    expect(componentSource).not.toContain("path: '/admin/promo-codes'")
+    expect(componentSource).not.toContain("path: '/portal'")
+    expect(componentSource).not.toContain("path: '/market'")
+    expect(componentSource).not.toContain("path: '/community'")
   })
 
-  it('also hides the admin Subscription Management entry on recharge-only sites', () => {
-    expect(componentSource).toMatch(/path: '\/admin\/subscriptions'[^\n]*featureFlag: flagSubscription/)
+  it('keeps the admin-only software quota entry in the admin sidebar', () => {
+    expect(componentSource).toContain("path: '/admin/subscriptions'")
   })
 
   it('derives the purchase entry label from the site billing mode', () => {
