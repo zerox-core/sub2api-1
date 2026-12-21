@@ -8,45 +8,80 @@
       </div>
 
       <template v-else-if="detail">
+        <!-- 核心奖励概览卡片 -->
         <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div class="card p-5">
-            <p class="flex items-center gap-1.5 text-sm text-gray-500 dark:text-dark-400">
-              <Icon name="dollar" size="sm" class="text-primary-500" />
-              {{ t('affiliate.stats.rebateRate') }}
-            </p>
-            <p class="mt-2 text-2xl font-semibold text-primary-600 dark:text-primary-400">
-              {{ formattedRebateRate }}<span class="ml-0.5 text-base font-medium">%</span>
+            <p class="text-sm text-gray-500 dark:text-dark-400">邀请方奖励</p>
+            <p class="mt-2 text-2xl font-semibold text-amber-600 dark:text-amber-400">
+              5M <span class="text-sm font-medium">eToken / ¥10</span>
             </p>
             <p class="mt-1 text-xs text-gray-400 dark:text-dark-500">
-              {{ t('affiliate.stats.rebateRateHint') }}
+              永久 GPT 通用奖励卡，小于 ¥10 按比例发放
             </p>
           </div>
+
+          <div class="card p-5">
+            <p class="text-sm text-gray-500 dark:text-dark-400">受邀好友首兑福利</p>
+            <p class="mt-2 text-2xl font-semibold text-emerald-600 dark:text-emerald-400">
+              9 折 <span class="text-sm font-medium">/ 24 小时</span>
+            </p>
+            <p class="mt-1 text-xs text-gray-400 dark:text-dark-500">
+              首次余额兑换起自动享 0.90× 使用倍率
+            </p>
+          </div>
+
           <div class="card p-5">
             <p class="text-sm text-gray-500 dark:text-dark-400">{{ t('affiliate.stats.invitedUsers') }}</p>
             <p class="mt-2 text-2xl font-semibold text-gray-900 dark:text-white">
               {{ formatCount(detail.aff_count) }}
             </p>
-          </div>
-          <div class="card p-5">
-            <p class="text-sm text-gray-500 dark:text-dark-400">{{ t('affiliate.stats.availableQuota') }}</p>
-            <p class="mt-2 text-2xl font-semibold text-emerald-600 dark:text-emerald-400">
-              {{ formatCurrency(detail.aff_quota) }}
+            <p class="mt-1 text-xs text-gray-400 dark:text-dark-500">
+              通过你的专属邀请链接注册的好友
             </p>
           </div>
+
           <div class="card p-5">
-            <p class="text-sm text-gray-500 dark:text-dark-400">{{ t('affiliate.stats.totalQuota') }}</p>
-            <p class="mt-2 text-2xl font-semibold text-gray-900 dark:text-white">
-              {{ formatCurrency(detail.aff_history_quota) }}
-            </p>
-            <p v-if="detail.aff_frozen_quota > 0" class="mt-1 text-xs text-amber-600 dark:text-amber-400">
-              {{ t('affiliate.stats.frozenQuota') }}: {{ formatCurrency(detail.aff_frozen_quota) }}
-            </p>
+            <p class="text-sm text-gray-500 dark:text-dark-400">我的限时折扣</p>
+            <template v-if="hasActiveRateDiscount">
+              <p class="mt-2 text-2xl font-semibold text-emerald-600 dark:text-emerald-400">
+                9 折生效中
+              </p>
+              <p class="mt-1 text-xs text-gray-400 dark:text-dark-500">
+                有效期至 {{ formatDateTime(detail.rate_discount_expires_at || '') }}
+              </p>
+            </template>
+            <template v-else-if="detail.first_redeem_eligible">
+              <p class="mt-2 text-lg font-semibold text-amber-600 dark:text-amber-400">
+                待首次余额兑换
+              </p>
+              <p class="mt-1 text-xs text-gray-400 dark:text-dark-500">
+                前往兑换页首兑即自动解锁 24h 9 折
+              </p>
+            </template>
+            <template v-else>
+              <p class="mt-2 text-lg font-semibold text-gray-900 dark:text-white">
+                暂未生效
+              </p>
+              <p class="mt-1 text-xs text-gray-400 dark:text-dark-500">
+                邀请好友首兑即可获赠 GPT 通用奖励卡
+              </p>
+            </template>
           </div>
         </div>
 
+        <!-- 专属邀请码与邀请链接 -->
         <div class="card p-6">
-          <h3 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('affiliate.title') }}</h3>
-          <p class="mt-1 text-sm text-gray-500 dark:text-dark-400">{{ t('affiliate.description') }}</p>
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('affiliate.title') }}</h3>
+              <p class="mt-1 text-sm text-gray-500 dark:text-dark-400">
+                分享专属邀请链接，好友注册并首次兑换余额码后，双方自动到账奖励。
+              </p>
+            </div>
+            <router-link to="/reward-cards" class="btn btn-secondary btn-sm">
+              查看我的奖励卡
+            </router-link>
+          </div>
 
           <div class="mt-5 grid gap-4 md:grid-cols-2">
             <div class="space-y-2">
@@ -64,7 +99,7 @@
               <p class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('affiliate.inviteLink') }}</p>
               <div class="flex flex-col items-stretch gap-2 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 dark:border-dark-700 dark:bg-dark-900 sm:flex-row sm:items-center">
                 <code class="min-w-0 break-all text-sm text-gray-700 dark:text-gray-300 sm:flex-1 sm:truncate">{{ inviteLink }}</code>
-                <button class="btn btn-secondary btn-sm w-full sm:w-auto sm:shrink-0" @click="copyInviteLink">
+                <button class="btn btn-primary btn-sm w-full sm:w-auto sm:shrink-0" @click="copyInviteLink">
                   <Icon name="copy" size="sm" />
                   <span>{{ t('affiliate.copyLink') }}</span>
                 </button>
@@ -72,22 +107,24 @@
             </div>
           </div>
 
-          <div class="mt-5 rounded-xl border border-primary-200 bg-primary-50 p-4 dark:border-primary-900/40 dark:bg-primary-900/20">
-            <p class="text-sm font-medium text-primary-800 dark:text-primary-200">{{ t('affiliate.tips.title') }}</p>
-            <ul class="mt-2 space-y-1 text-sm text-primary-700 dark:text-primary-300">
-              <li>1. {{ t('affiliate.tips.line1') }}</li>
-              <li>2. {{ t('affiliate.tips.line2', { rate: `${formattedRebateRate}%` }) }}</li>
-              <li>3. {{ t('affiliate.tips.line3') }}</li>
-              <li v-if="detail.aff_frozen_quota > 0">4. {{ t('affiliate.tips.line4') }}</li>
+          <div class="mt-5 rounded-xl border border-amber-200 bg-amber-50/70 p-4 dark:border-amber-900/40 dark:bg-amber-900/15">
+            <p class="text-sm font-medium text-amber-900 dark:text-amber-200">活动规则说明</p>
+            <ul class="mt-2 space-y-1.5 text-sm text-amber-800 dark:text-amber-300/90">
+              <li>1. 好友通过你的专属邀请链接注册后，系统自动绑定邀请关系，首次前往「兑换」页使用余额兑换码时会自动注入邀请码（仅生效一次）。</li>
+              <li>2. 好友首次余额兑换成功后，你将自动获赠一张永久有效的 <strong>GPT 通用奖励卡</strong>（全平台 gpt-* 模型可用），按每 ¥10 赠 5M eToken 比例计算（小于 ¥10 同样按 ¥1 = 50万 eToken 发放）。</li>
+              <li>3. 好友本人同时自动获得自首兑起 <strong>24 小时限时 9 折（0.90×）</strong>使用倍率优惠；获得的奖励卡可在「奖励卡」页面直接查看和使用。</li>
             </ul>
           </div>
         </div>
 
-        <div class="card p-6">
+        <!-- 历史兼容：仅当存在旧返利余额时展示转入余额卡片 -->
+        <div v-if="detail.aff_quota > 0" class="card p-6">
           <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h3 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('affiliate.transfer.title') }}</h3>
-              <p class="mt-1 text-sm text-gray-500 dark:text-dark-400">{{ t('affiliate.transfer.description') }}</p>
+              <p class="mt-1 text-sm text-gray-500 dark:text-dark-400">
+                当前有历史可转入返利余额 {{ formatCurrency(detail.aff_quota) }}，可一键转入账户余额。
+              </p>
             </div>
             <button
               class="btn btn-primary"
@@ -99,11 +136,9 @@
               <span>{{ transferring ? t('affiliate.transfer.transferring') : t('affiliate.transfer.button') }}</span>
             </button>
           </div>
-          <p v-if="detail.aff_quota <= 0" class="mt-3 text-sm text-amber-600 dark:text-amber-400">
-            {{ t('affiliate.transfer.empty') }}
-          </p>
         </div>
 
+        <!-- 受邀好友列表 -->
         <div class="card p-6">
           <h3 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('affiliate.invitees.title') }}</h3>
           <div v-if="detail.invitees.length === 0" class="mt-4 rounded-xl border border-dashed border-gray-300 p-6 text-center text-sm text-gray-500 dark:border-dark-700 dark:text-dark-400">
@@ -115,7 +150,6 @@
                 <tr class="border-b border-gray-200 text-gray-500 dark:border-dark-700 dark:text-dark-400">
                   <th class="px-3 py-2 font-medium">{{ t('affiliate.invitees.columns.email') }}</th>
                   <th class="px-3 py-2 font-medium">{{ t('affiliate.invitees.columns.username') }}</th>
-                  <th class="px-3 py-2 font-medium text-right">{{ t('affiliate.invitees.columns.rebate') }}</th>
                   <th class="px-3 py-2 font-medium">{{ t('affiliate.invitees.columns.joinedAt') }}</th>
                 </tr>
               </thead>
@@ -127,7 +161,6 @@
                 >
                   <td class="px-3 py-3 text-gray-900 dark:text-white">{{ item.email || '-' }}</td>
                   <td class="px-3 py-3 text-gray-700 dark:text-gray-300">{{ item.username || '-' }}</td>
-                  <td class="px-3 py-3 text-right font-medium text-emerald-600 dark:text-emerald-400">{{ formatCurrency(item.total_rebate) }}</td>
                   <td class="px-3 py-3 text-gray-700 dark:text-gray-300">{{ formatDateTime(item.created_at) || '-' }}</td>
                 </tr>
               </tbody>
@@ -167,12 +200,11 @@ const inviteLink = computed(() => {
   return `${window.location.origin}/register?aff=${encodeURIComponent(detail.value.aff_code)}`
 })
 
-// Rebate rate is a percentage in the range [0, 100]; backend already clamps it.
-// We trim trailing zeros (e.g. 20.00 → "20", 12.50 → "12.5") for a cleaner UI.
-const formattedRebateRate = computed(() => {
-  const v = detail.value?.effective_rebate_rate_percent ?? 0
-  const rounded = Math.round(v * 100) / 100
-  return Number.isInteger(rounded) ? String(rounded) : rounded.toString()
+const hasActiveRateDiscount = computed(() => {
+  const mult = detail.value?.rate_discount_multiplier
+  const expiresAt = detail.value?.rate_discount_expires_at
+  if (!mult || mult <= 0 || mult >= 1 || !expiresAt) return false
+  return new Date(expiresAt).getTime() > Date.now()
 })
 
 function formatCount(value: number): string {

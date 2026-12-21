@@ -7507,7 +7507,7 @@
               {{ t('admin.settings.features.affiliate.title') }}
             </h2>
             <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-              {{ t('admin.settings.features.affiliate.description') }}
+              老用户分享邀请链接，受邀用户首次使用余额兑换码后，邀请方获得永久 GPT 通用奖励卡（每 ¥10 赠 5M eToken，按比例计算），被邀请方获得 24 小时限时 9 折使用倍率。
             </p>
           </div>
           <div class="space-y-5 p-6">
@@ -7517,94 +7517,52 @@
                   {{ t('admin.settings.features.affiliate.enabled') }}
                 </label>
                 <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                  {{ t('admin.settings.features.affiliate.enabledHint') }}
+                  开启后用户菜单展示「邀请返利」入口，注册时绑定邀请码，首次余额兑换自动注入并触发双边奖励。
                 </p>
               </div>
               <Toggle v-model="form.affiliate_enabled" />
             </div>
 
             <div v-if="form.affiliate_enabled" class="space-y-6">
-              <div class="flex items-center justify-between">
-                <div>
-                  <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
-                    {{ t('admin.settings.features.affiliate.adminRechargeRebate') }}
-                  </label>
-                  <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                    {{ t('admin.settings.features.affiliate.adminRechargeRebateHint') }}
-                  </p>
+              <!-- 当前生效的双边首兑返利规则 -->
+              <div class="rounded-xl border border-amber-300/25 bg-amber-500/[0.06] p-4 dark:border-amber-300/20 dark:bg-amber-400/[0.06]">
+                <div class="flex items-center justify-between gap-2">
+                  <h3 class="text-sm font-semibold text-amber-900 dark:text-amber-200">
+                    当前生效规则 · 首次余额兑换双边奖励
+                  </h3>
+                  <span class="rounded-full border border-amber-400/30 bg-amber-400/10 px-2.5 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                    仅首兑触发一次
+                  </span>
                 </div>
-                <Toggle v-model="form.affiliate_admin_recharge_enabled" />
-              </div>
-
-              <div>
-                <label class="input-label">
-                  {{ t('admin.settings.features.affiliate.rebateRate') }}
-                </label>
-                <div class="relative">
-                  <input
-                    v-model.number="form.affiliate_rebate_rate"
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    max="100"
-                    class="input pr-8"
-                    placeholder="20"
-                  />
-                  <span class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-gray-400">%</span>
+                <div class="mt-3 grid gap-3 sm:grid-cols-3">
+                  <div class="rounded-lg border border-black/5 bg-white/70 p-3 dark:border-white/[0.07] dark:bg-white/[0.03]">
+                    <div class="text-xs text-gray-500 dark:text-gray-400">邀请方奖励</div>
+                    <div class="mt-1 text-sm font-semibold text-gray-900 dark:text-white">
+                      每 ¥10 = 5M eToken
+                    </div>
+                    <div class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                      永久有效 GPT 通用奖励卡（gpt-* 全平台通用），小于 ¥10 同样按 ¥1 = 50万 eToken 比例发放
+                    </div>
+                  </div>
+                  <div class="rounded-lg border border-black/5 bg-white/70 p-3 dark:border-white/[0.07] dark:bg-white/[0.03]">
+                    <div class="text-xs text-gray-500 dark:text-gray-400">被邀请方奖励</div>
+                    <div class="mt-1 text-sm font-semibold text-gray-900 dark:text-white">
+                      24h 限时 9 折（0.90×）
+                    </div>
+                    <div class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                      自首次余额兑换成功起自动生效 24 小时，期间 API 消费倍率享 9 折优惠
+                    </div>
+                  </div>
+                  <div class="rounded-lg border border-black/5 bg-white/70 p-3 dark:border-white/[0.07] dark:bg-white/[0.03]">
+                    <div class="text-xs text-gray-500 dark:text-gray-400">触发与区分方式</div>
+                    <div class="mt-1 text-sm font-semibold text-gray-900 dark:text-white">
+                      兑换页自动注入邀请码
+                    </div>
+                    <div class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                      注册绑定邀请码后，首次兑换余额码时自动只读注入一次；管理员可在「用户管理」按邀请来源筛选
+                    </div>
+                  </div>
                 </div>
-                <p class="mt-1 text-xs text-gray-400">
-                  {{ t('admin.settings.features.affiliate.rebateRateHint') }}
-                </p>
-              </div>
-
-              <div>
-                <label class="input-label">
-                  {{ t('admin.settings.features.affiliate.freezeHours') }}
-                </label>
-                <input
-                  v-model.number="form.affiliate_rebate_freeze_hours"
-                  type="number"
-                  step="1"
-                  min="0"
-                  max="720"
-                  class="input"
-                />
-                <p class="mt-1 text-xs text-gray-400">
-                  {{ t('admin.settings.features.affiliate.freezeHoursDesc') }}
-                </p>
-              </div>
-
-              <div>
-                <label class="input-label">
-                  {{ t('admin.settings.features.affiliate.durationDays') }}
-                </label>
-                <input
-                  v-model.number="form.affiliate_rebate_duration_days"
-                  type="number"
-                  step="1"
-                  min="0"
-                  max="3650"
-                  class="input"
-                />
-                <p class="mt-1 text-xs text-gray-400">
-                  {{ t('admin.settings.features.affiliate.durationDaysDesc') }}
-                </p>
-              </div>
-
-              <div>
-                <label class="input-label">
-                  {{ t('admin.settings.features.affiliate.perInviteeCap') }}
-                </label>
-                <input
-                  v-model.number="form.affiliate_rebate_per_invitee_cap"
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  class="input"
-                />
-                <p class="mt-1 text-xs text-gray-400">
-                  {{ t('admin.settings.features.affiliate.perInviteeCapDesc') }}
-                </p>
               </div>
 
               <!-- 专属用户管理 -->
