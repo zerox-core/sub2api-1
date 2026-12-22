@@ -36,10 +36,17 @@ SELECT ua.user_id,
 FROM user_affiliates ua
 JOIN users u ON u.id = ua.user_id
 LEFT JOIN (
-    SELECT user_id, COUNT(DISTINCT source_user_id)::integer AS rebated_invitee_count
-    FROM user_affiliate_ledger
-    WHERE action = 'accrue' AND source_user_id IS NOT NULL
-    GROUP BY user_id
+    SELECT inviter_id AS user_id, COUNT(DISTINCT invitee_id)::integer AS rebated_invitee_count
+    FROM (
+        SELECT inviter_id, user_id AS invitee_id
+        FROM user_affiliates
+        WHERE inviter_id IS NOT NULL AND first_rebate_triggered_at IS NOT NULL
+        UNION
+        SELECT user_id AS inviter_id, source_user_id AS invitee_id
+        FROM user_affiliate_ledger
+        WHERE action = 'accrue' AND source_user_id IS NOT NULL
+    ) rewarded
+    GROUP BY inviter_id
 ) rebated ON rebated.user_id = ua.user_id
 LEFT JOIN (
     SELECT user_id, COALESCE(SUM(amount), 0)::double precision AS matured_frozen_quota

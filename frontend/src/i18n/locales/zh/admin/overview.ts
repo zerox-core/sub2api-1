@@ -422,7 +422,7 @@ export default {
     },
 
     affiliates: {
-      invitesDescription: '查看全站邀请关系和被邀请用户累计返利',
+      invitesDescription: '查看全站邀请关系与邀请码记录（奖励卡发放记录请在「奖励卡管理」查看）',
       rebatesDescription: '查看每一笔返利入账，包括充值订单、兑换码和管理员充值产生的返利',
       transfersDescription: '查看返利额度转入余额与线下提现的流水',
       errors: {
@@ -482,11 +482,13 @@ export default {
         amountExceeds: '提现金额不能超过当前可提取额度'
       },
       overview: {
-        title: '用户返利概览',
+        title: '用户邀请概览',
         affCode: '邀请码',
         rebateRate: '返利比例',
+        rewardRule: '返利规则',
+        rewardRuleValue: '5M eToken / ¥10（永久 GPT 通用卡）',
         invitedCount: '邀请人数',
-        rebatedInviteeCount: '已产生返利人数',
+        rebatedInviteeCount: '已触发首兑人数',
         availableQuota: '可提余额',
         historyQuota: '历史返利'
       }

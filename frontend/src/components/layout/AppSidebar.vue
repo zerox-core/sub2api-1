@@ -717,19 +717,7 @@ const adminNavItems = computed((): NavItem[] => {
     },
     { path: '/admin/reward-cards', label: t('rewardCards.admin.title'), icon: CreditCardIcon, hideInSimpleMode: true },
     { path: '/admin/redeem', label: t('nav.redeemCodes'), icon: TicketIcon, hideInSimpleMode: true },
-    {
-      path: '/admin/affiliates',
-      label: t('nav.affiliateManagement'),
-      icon: UsersIcon,
-      hideInSimpleMode: true,
-      expandOnly: true,
-      featureFlag: flagAffiliate,
-      children: [
-        { path: '/admin/affiliates/invites', label: t('nav.affiliateInviteRecords'), icon: UsersIcon },
-        { path: '/admin/affiliates/rebates', label: t('nav.affiliateRebateRecords'), icon: OrderIcon },
-        { path: '/admin/affiliates/transfers', label: t('nav.affiliateTransferRecords'), icon: CreditCardIcon },
-      ],
-    },
+    { path: '/admin/affiliates/invites', label: t('nav.affiliateManagement'), icon: UsersIcon, hideInSimpleMode: true, featureFlag: flagAffiliate },
     {
       path: '/admin/orders',
       label: t('nav.orderManagement'),

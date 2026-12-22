@@ -485,8 +485,10 @@ export default {
         title: 'Affiliate User Overview',
         affCode: 'Invite Code',
         rebateRate: 'Rebate Rate',
+        rewardRule: 'Reward Rule',
+        rewardRuleValue: '5M eToken / ¥10 (Permanent GPT Card)',
         invitedCount: 'Invited Users',
-        rebatedInviteeCount: 'Rebated Invitees',
+        rebatedInviteeCount: 'First-Redeem Rewarded',
         availableQuota: 'Available Quota',
         historyQuota: 'Historical Rebate'
       }
