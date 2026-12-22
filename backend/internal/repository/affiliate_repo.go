@@ -620,6 +620,9 @@ SELECT ua.inviter_id,
        COALESCE(invitee.username, ''),
        COALESCE(inviter_aff.aff_code, ''),
        COALESCE(SUM(ual.amount), 0)::double precision AS total_rebate,
+       ua.first_rebate_triggered_at,
+       COALESCE(ua.first_rebate_redeem_amount, 0)::double precision,
+       ua.rate_discount_expires_at,
        ua.created_at
 FROM user_affiliates ua
 JOIN users invitee ON invitee.id = ua.user_id
@@ -630,7 +633,7 @@ LEFT JOIN user_affiliate_ledger ual
       AND ual.source_user_id = ua.user_id
       AND ual.action = 'accrue'
 `+where+`
-GROUP BY ua.inviter_id, inviter.email, inviter.username, ua.user_id, invitee.email, invitee.username, inviter_aff.aff_code, ua.created_at
+GROUP BY ua.inviter_id, inviter.email, inviter.username, ua.user_id, invitee.email, invitee.username, inviter_aff.aff_code, ua.first_rebate_triggered_at, ua.first_rebate_redeem_amount, ua.rate_discount_expires_at, ua.created_at
 `+orderBy+`
 LIMIT $`+fmt.Sprint(len(args)-1)+` OFFSET $`+fmt.Sprint(len(args)), args...)
 	if err != nil {
@@ -641,6 +644,8 @@ LIMIT $`+fmt.Sprint(len(args)-1)+` OFFSET $`+fmt.Sprint(len(args)), args...)
 	items := make([]service.AffiliateInviteRecord, 0)
 	for rows.Next() {
 		var item service.AffiliateInviteRecord
+		var firstRebateAt sql.NullTime
+		var discountExpiresAt sql.NullTime
 		if err := rows.Scan(
 			&item.InviterID,
 			&item.InviterEmail,
@@ -650,9 +655,20 @@ LIMIT $`+fmt.Sprint(len(args)-1)+` OFFSET $`+fmt.Sprint(len(args)), args...)
 			&item.InviteeUsername,
 			&item.AffCode,
 			&item.TotalRebate,
+			&firstRebateAt,
+			&item.FirstRebateRedeemAmount,
+			&discountExpiresAt,
 			&item.CreatedAt,
 		); err != nil {
 			return nil, 0, err
+		}
+		if firstRebateAt.Valid {
+			t := firstRebateAt.Time
+			item.FirstRebateTriggeredAt = &t
+		}
+		if discountExpiresAt.Valid {
+			t := discountExpiresAt.Time
+			item.RateDiscountExpiresAt = &t
 		}
 		items = append(items, item)
 	}

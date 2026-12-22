@@ -176,4 +176,32 @@ describe('AdminAffiliateRecordsTable', () => {
     expect(listTransferRecords).toHaveBeenCalledTimes(2)
     expect(listTransferRecords.mock.calls[1][0]).toMatchObject({ page: 1 })
   })
+
+  it('renders first-redeem and active 9-折 discount badges for invite records', async () => {
+    const futureExpiry = new Date(Date.now() + 6 * 3600 * 1000).toISOString()
+    listInviteRecords.mockResolvedValue(page([
+      {
+        inviter_id: 1,
+        inviter_email: 'inviter@example.com',
+        inviter_username: 'inviter',
+        invitee_id: 102,
+        invitee_email: 'invitee@example.com',
+        invitee_username: 'invitee',
+        aff_code: 'CODE123',
+        total_rebate: 0,
+        first_rebate_triggered_at: '2026-12-22T00:15:32Z',
+        first_rebate_redeem_amount: 10,
+        rate_discount_expires_at: futureExpiry,
+        created_at: '2026-12-21T16:00:00Z',
+      },
+    ]))
+
+    const wrapper = mountTable('invites')
+    await flushPromises()
+
+    const statusCell = wrapper.get('[data-test="row-0"] [data-test="cell-discount_status"]').text()
+    expect(statusCell).toContain('已首兑')
+    expect(statusCell).toContain('¥10.00')
+    expect(statusCell).toContain('9折生效中')
+  })
 })

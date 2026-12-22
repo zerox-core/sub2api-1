@@ -240,15 +240,18 @@ type AffiliateRecordFilter struct {
 }
 
 type AffiliateInviteRecord struct {
-	InviterID       int64     `json:"inviter_id"`
-	InviterEmail    string    `json:"inviter_email"`
-	InviterUsername string    `json:"inviter_username"`
-	InviteeID       int64     `json:"invitee_id"`
-	InviteeEmail    string    `json:"invitee_email"`
-	InviteeUsername string    `json:"invitee_username"`
-	AffCode         string    `json:"aff_code"`
-	TotalRebate     float64   `json:"total_rebate"`
-	CreatedAt       time.Time `json:"created_at"`
+	InviterID               int64      `json:"inviter_id"`
+	InviterEmail            string     `json:"inviter_email"`
+	InviterUsername         string     `json:"inviter_username"`
+	InviteeID               int64      `json:"invitee_id"`
+	InviteeEmail            string     `json:"invitee_email"`
+	InviteeUsername         string     `json:"invitee_username"`
+	AffCode                 string     `json:"aff_code"`
+	TotalRebate             float64    `json:"total_rebate"`
+	FirstRebateTriggeredAt  *time.Time `json:"first_rebate_triggered_at,omitempty"`
+	FirstRebateRedeemAmount float64    `json:"first_rebate_redeem_amount,omitempty"`
+	RateDiscountExpiresAt   *time.Time `json:"rate_discount_expires_at,omitempty"`
+	CreatedAt               time.Time  `json:"created_at"`
 }
 
 // AffiliateRebateRecord 是一笔返利入账流水。非订单来源（兑换码、管理员充值）

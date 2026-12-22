@@ -43,6 +43,9 @@ export interface AffiliateInviteRecord {
   invitee_username: string
   aff_code: string
   total_rebate: number
+  first_rebate_triggered_at?: string | null
+  first_rebate_redeem_amount?: number
+  rate_discount_expires_at?: string | null
   created_at: string
 }
 

@@ -610,7 +610,7 @@
 
           <template #cell-invite_source="{ row }">
             <div v-if="row.inviter_id" class="flex flex-col gap-0.5 text-xs">
-              <div class="flex items-center gap-1.5">
+              <div class="flex flex-wrap items-center gap-1.5">
                 <span
                   class="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
                 >
@@ -628,7 +628,27 @@
                 >
                   待首兑
                 </span>
+                <span
+                  v-if="isRateDiscountActive(row.rate_discount_expires_at)"
+                  class="inline-flex items-center rounded-full bg-sky-100 px-1.5 py-0.5 text-[11px] font-medium text-sky-700 dark:bg-sky-900/40 dark:text-sky-300"
+                  :title="`9 折有效期至 ${formatDateTime(row.rate_discount_expires_at!)}`"
+                >
+                  9折生效中
+                </span>
+                <span
+                  v-else-if="row.rate_discount_expires_at"
+                  class="inline-flex items-center rounded-full bg-gray-100 px-1.5 py-0.5 text-[11px] text-gray-500 dark:bg-dark-700 dark:text-dark-400"
+                  :title="`9 折已于 ${formatDateTime(row.rate_discount_expires_at)} 过期`"
+                >
+                  9折已过期
+                </span>
               </div>
+              <span
+                v-if="isRateDiscountActive(row.rate_discount_expires_at)"
+                class="text-[11px] text-sky-600 dark:text-sky-400"
+              >
+                9折至 {{ formatDateTime(row.rate_discount_expires_at!) }}
+              </span>
               <span
                 class="max-w-[180px] truncate text-gray-500 dark:text-dark-400"
                 :title="row.inviter_email || `#${row.inviter_id}`"
@@ -922,6 +942,12 @@ const getAttributeValue = (userId: number, attrId: number): string => {
   }
 
   return value
+}
+
+function isRateDiscountActive(expiresAt?: string | null): boolean {
+  if (!expiresAt) return false
+  const ts = new Date(expiresAt).getTime()
+  return Number.isFinite(ts) && ts > Date.now()
 }
 
 // All possible columns (for column settings)

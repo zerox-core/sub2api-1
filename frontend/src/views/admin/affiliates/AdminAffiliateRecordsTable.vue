@@ -67,6 +67,42 @@
           <template #cell-aff_code="{ row }">
             <span class="font-mono text-sm text-gray-700 dark:text-gray-300">{{ row.aff_code || '-' }}</span>
           </template>
+          <template #cell-discount_status="{ row }">
+            <div class="flex flex-col gap-1 text-xs">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span
+                  v-if="row.first_rebate_triggered_at"
+                  class="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 font-medium text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300"
+                >
+                  已首兑<template v-if="row.first_rebate_redeem_amount"> ¥{{ formatAmount(row.first_rebate_redeem_amount) }}</template>
+                </span>
+                <span
+                  v-else
+                  class="inline-flex items-center rounded-full bg-gray-100 px-2 py-0.5 text-gray-600 dark:bg-dark-700 dark:text-dark-300"
+                >
+                  待首兑
+                </span>
+                <span
+                  v-if="isRateDiscountActive(row.rate_discount_expires_at)"
+                  class="inline-flex items-center rounded-full bg-sky-100 px-2 py-0.5 font-medium text-sky-700 dark:bg-sky-900/40 dark:text-sky-300"
+                >
+                  9折生效中
+                </span>
+                <span
+                  v-else-if="row.rate_discount_expires_at"
+                  class="inline-flex items-center rounded-full bg-gray-100 px-2 py-0.5 text-gray-500 dark:bg-dark-700 dark:text-dark-400"
+                >
+                  9折已过期
+                </span>
+              </div>
+              <span
+                v-if="isRateDiscountActive(row.rate_discount_expires_at)"
+                class="text-[11px] text-sky-600 dark:text-sky-400"
+              >
+                有效期至 {{ formatDateTime(row.rate_discount_expires_at) }}
+              </span>
+            </div>
+          </template>
           <template #cell-order="{ row }">
             <span v-if="row.order_id == null" class="text-sm text-gray-400 dark:text-dark-500">-</span>
             <div v-else class="space-y-0.5">
@@ -209,6 +245,7 @@ const columns = computed<Column[]>(() => {
       { key: 'inviter', label: t('admin.affiliates.records.inviter'), sortable: true },
       { key: 'invitee', label: t('admin.affiliates.records.invitee'), sortable: true },
       { key: 'aff_code', label: t('admin.affiliates.records.affCode'), sortable: true },
+      { key: 'discount_status', label: '首兑与折扣状态', sortable: false },
       { key: 'created_at', label: t('admin.affiliates.records.invitedAt'), sortable: true },
     ]
   }
@@ -347,6 +384,12 @@ function formatAmount(value: number | null | undefined): string {
 
 function formatDateTime(value: string | null | undefined): string {
   return value ? formatDisplayDateTime(value) : '-'
+}
+
+function isRateDiscountActive(expiresAt: string | null | undefined): boolean {
+  if (!expiresAt) return false
+  const ts = new Date(expiresAt).getTime()
+  return Number.isFinite(ts) && ts > Date.now()
 }
 
 async function openUserOverview(userId: number) {
