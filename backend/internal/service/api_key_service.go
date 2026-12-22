@@ -1124,7 +1124,8 @@ func (s *APIKeyService) GetUserGroupVisibility(ctx context.Context, userID int64
 	return allowed, user.RestrictPublicGroups, nil
 }
 
-// GetUserGroupRates 获取用户的专属分组倍率配置
+// GetUserGroupRates 获取用户的专属分组倍率配置（若用户当前有生效中的限时倍率折扣如受邀首兑 9 折，
+// 自动叠加到所有可见分组的有效倍率上，使前端展示与实际计费口径一致）。
 // 返回 map[groupID]rateMultiplier
 func (s *APIKeyService) GetUserGroupRates(ctx context.Context, userID int64) (map[int64]float64, error) {
 	if s.userGroupRateRepo == nil {
@@ -1134,6 +1135,26 @@ func (s *APIKeyService) GetUserGroupRates(ctx context.Context, userID int64) (ma
 	if err != nil {
 		return nil, fmt.Errorf("get user group rates: %w", err)
 	}
+
+	if reader, ok := s.userGroupRateRepo.(userRateDiscountReader); ok {
+		discount, expiresAt, discErr := reader.GetActiveRateDiscount(ctx, userID)
+		if discErr == nil && discount > 0 && discount < 1 && expiresAt != nil && expiresAt.After(time.Now()) {
+			if rates == nil {
+				rates = make(map[int64]float64)
+			}
+			for gid, customRate := range rates {
+				rates[gid] = math.Round(customRate*discount*10000) / 10000
+			}
+			if groups, gErr := s.GetAvailableGroups(ctx, userID); gErr == nil {
+				for _, g := range groups {
+					if _, exists := rates[g.ID]; !exists && g.RateMultiplier > 0 {
+						rates[g.ID] = math.Round(g.RateMultiplier*discount*10000) / 10000
+					}
+				}
+			}
+		}
+	}
+
 	return rates, nil
 }
 
