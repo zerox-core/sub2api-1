@@ -486,7 +486,7 @@ export default {
         affCode: '邀请码',
         rebateRate: '返利比例',
         rewardRule: '返利规则',
-        rewardRuleValue: '5M eToken / ¥10（永久 GPT 通用卡）',
+        rewardRuleValue: '每 ¥1 = 50万 eToken（永久 GPT 通用卡，多充多送）',
         invitedCount: '邀请人数',
         rebatedInviteeCount: '已触发首兑人数',
         availableQuota: '可提余额',

@@ -7492,7 +7492,7 @@
               {{ t('admin.settings.features.affiliate.title') }}
             </h2>
             <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-              老用户分享邀请链接，受邀用户首次使用余额兑换码后，邀请方获得永久 GPT 通用奖励卡（每 ¥10 赠 5M eToken，按比例计算），被邀请方获得 24 小时限时 9 折使用倍率。
+              老用户分享邀请链接，受邀用户首次使用余额兑换码后，邀请方按首兑金额等比获得永久 GPT 通用奖励卡（每 ¥1 赠 50万 eToken，多充多送），被邀请方获得 24 小时限时 9 折使用倍率。
             </p>
           </div>
           <div class="space-y-5 p-6">
@@ -7523,10 +7523,10 @@
                   <div class="rounded-lg border border-black/5 bg-white/70 p-3 dark:border-white/[0.07] dark:bg-white/[0.03]">
                     <div class="text-xs text-gray-500 dark:text-gray-400">邀请方奖励</div>
                     <div class="mt-1 text-sm font-semibold text-gray-900 dark:text-white">
-                      每 ¥10 = 5M eToken
+                      每 ¥1 = 50万 eToken
                     </div>
                     <div class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                      永久有效 GPT 通用奖励卡（gpt-* 全平台通用），小于 ¥10 同样按 ¥1 = 50万 eToken 比例发放
+                      永久有效 GPT 通用奖励卡（gpt-* 全平台通用），按首兑金额等比发放、多充多送（如首兑 ¥10 赠 5M）
                     </div>
                   </div>
                   <div class="rounded-lg border border-black/5 bg-white/70 p-3 dark:border-white/[0.07] dark:bg-white/[0.03]">

@@ -486,7 +486,7 @@ export default {
         affCode: 'Invite Code',
         rebateRate: 'Rebate Rate',
         rewardRule: 'Reward Rule',
-        rewardRuleValue: '5M eToken / ¥10 (Permanent GPT Card)',
+        rewardRuleValue: '500K eToken / ¥1 (Permanent GPT Card, uncapped)',
         invitedCount: 'Invited Users',
         rebatedInviteeCount: 'First-Redeem Rewarded',
         availableQuota: 'Available Quota',

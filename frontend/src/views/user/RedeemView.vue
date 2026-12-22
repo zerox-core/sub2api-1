@@ -53,7 +53,7 @@
                 class="input mt-2 bg-white/80 font-mono text-sm font-semibold tracking-wider text-amber-900 dark:bg-dark-900/50 dark:text-amber-200"
               />
               <p class="mt-2 text-xs text-amber-800 dark:text-amber-300">
-                首次兑换余额码后自动触发：邀请人按每 ¥10 = 5M 比例获赠永久 GPT 通用奖励卡，您本人立即享受 24 小时 9 折使用倍率。
+                首次兑换余额码后自动触发：邀请人按首兑金额等比获赠永久 GPT 通用奖励卡（每 ¥1 赠 50万 eToken，多充多送），您本人立即享受 24 小时 9 折使用倍率。
               </p>
             </div>
 
