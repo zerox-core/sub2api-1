@@ -15,7 +15,7 @@ import (
 
 const adminRewardCardStatusExpr = `CASE
 	WHEN c.status IN ('active', 'pending_claim', 'sealed') AND c.expires_at <= NOW() THEN 'expired'
-	WHEN c.status = 'active' AND c.used_units >= c.total_units THEN 'exhausted'
+	WHEN c.status = 'active' AND (c.used_units >= c.total_units OR (c.max_covered_cost IS NOT NULL AND c.used_covered_cost >= c.max_covered_cost)) THEN 'exhausted'
 	ELSE c.status END`
 
 const adminRewardCardFilterSQL = `
@@ -39,6 +39,7 @@ const adminRewardCardSelectCols = `
 	COALESCE(c.theme, ''), COALESCE(c.source, ''), COALESCE(c.grant_operation_id, ''),
 	c.model_patterns, COALESCE(c.platforms, '[]'::jsonb),
 	c.total_units, c.used_units, c.reserved_units, c.priority,
+	c.max_covered_cost, c.used_covered_cost, c.reserved_covered_cost,
 	` + adminRewardCardStatusExpr + `, c.weight_policy_version,
 	c.starts_at, c.expires_at, c.claimed_at, c.revoked_at,
 	c.created_by, c.created_at, c.updated_at,
@@ -55,6 +56,7 @@ func scanAdminRewardCardItem(row rowScanner) (service.AdminRewardCardItem, error
 		&item.Theme, &item.Source, &item.GrantOperationID,
 		&models, &platforms,
 		&item.TotalUnits, &item.UsedUnits, &item.ReservedUnits, &item.Priority,
+		&item.MaxCoveredCost, &item.UsedCoveredCost, &item.ReservedCoveredCost,
 		&item.Status, &item.WeightPolicyVersion,
 		&item.StartsAt, &item.ExpiresAt, &item.ClaimedAt, &item.RevokedAt,
 		&item.CreatedBy, &item.CreatedAt, &item.UpdatedAt,
@@ -155,7 +157,7 @@ func (r *modelTokenCardRepository) GetAdminSummary(ctx context.Context, filter s
 	// 1. Overall KPI totals
 	err := r.db.QueryRowContext(ctx, `
 		WITH filtered AS (
-			SELECT c.id, c.total_units, c.used_units, c.reserved_units, (`+adminRewardCardStatusExpr+`) AS eff_status
+			SELECT c.id, c.total_units, c.used_units, c.reserved_units, c.max_covered_cost, c.used_covered_cost, c.reserved_covered_cost, (`+adminRewardCardStatusExpr+`) AS eff_status
 			FROM user_model_token_cards c
 			LEFT JOIN users u ON u.id = c.user_id
 			WHERE `+adminRewardCardFilterSQL+`
@@ -173,6 +175,11 @@ func (r *modelTokenCardRepository) GetAdminSummary(ctx context.Context, filter s
 			COALESCE(SUM(used_units), 0)::bigint,
 			COALESCE(SUM(reserved_units), 0)::bigint,
 			COALESCE(SUM(CASE WHEN eff_status IN ('sealed', 'listed', 'active', 'pending_claim') THEN GREATEST(0, total_units - used_units - reserved_units) ELSE 0 END), 0)::bigint,
+			COALESCE(SUM(max_covered_cost), 0),
+			COALESCE(SUM(used_covered_cost), 0),
+			COALESCE(SUM(CASE WHEN max_covered_cost IS NOT NULL THEN used_covered_cost ELSE 0 END), 0),
+			COALESCE(SUM(reserved_covered_cost), 0),
+			COALESCE(SUM(CASE WHEN max_covered_cost IS NULL THEN 1 ELSE 0 END), 0)::bigint,
 			COALESCE((SELECT COUNT(*)::bigint FROM user_model_token_card_ledgers l JOIN filtered f ON f.id = l.card_id), 0)::bigint
 		FROM filtered`,
 		uID, status, sku, pattern, rawSearch, excludeBots).Scan(
@@ -188,6 +195,11 @@ func (r *modelTokenCardRepository) GetAdminSummary(ctx context.Context, filter s
 		&summary.UsedUnits,
 		&summary.ReservedUnits,
 		&summary.RemainingUnits,
+		&summary.TotalMaxCoveredCost,
+		&summary.UsedCoveredCost,
+		&summary.CappedUsedCoveredCost,
+		&summary.ReservedCoveredCost,
+		&summary.UncappedCards,
 		&summary.TotalLedgerEntries,
 	)
 	if err != nil {
@@ -201,6 +213,7 @@ func (r *modelTokenCardRepository) GetAdminSummary(ctx context.Context, filter s
 				COALESCE(NULLIF(c.sku_code, ''), NULLIF(c.display_label, ''), c.title, '') AS sku_key,
 				COALESCE(NULLIF(c.display_label, ''), NULLIF(c.title, ''), COALESCE(c.sku_code, '')) AS label_val,
 				c.total_units, c.used_units, c.reserved_units,
+				c.max_covered_cost, c.used_covered_cost, c.reserved_covered_cost,
 				(`+adminRewardCardStatusExpr+`) AS eff_status
 			FROM user_model_token_cards c
 			LEFT JOIN users u ON u.id = c.user_id
@@ -217,7 +230,10 @@ func (r *modelTokenCardRepository) GetAdminSummary(ctx context.Context, filter s
 			COALESCE(SUM(CASE WHEN eff_status = 'exhausted' THEN 1 ELSE 0 END), 0)::bigint,
 			COALESCE(SUM(total_units), 0)::bigint,
 			COALESCE(SUM(used_units), 0)::bigint,
-			COALESCE(SUM(CASE WHEN eff_status IN ('sealed', 'listed', 'active', 'pending_claim') THEN GREATEST(0, total_units - used_units - reserved_units) ELSE 0 END), 0)::bigint
+			COALESCE(SUM(CASE WHEN eff_status IN ('sealed', 'listed', 'active', 'pending_claim') THEN GREATEST(0, total_units - used_units - reserved_units) ELSE 0 END), 0)::bigint,
+			SUM(max_covered_cost),
+			COALESCE(SUM(used_covered_cost), 0),
+			COALESCE(SUM(CASE WHEN eff_status IN ('sealed', 'listed', 'active', 'pending_claim') AND max_covered_cost IS NOT NULL THEN GREATEST(0, max_covered_cost - used_covered_cost - reserved_covered_cost) ELSE 0 END), 0)
 		FROM filtered
 		GROUP BY sku_key
 		ORDER BY COUNT(*) DESC, SUM(total_units) DESC
@@ -234,6 +250,7 @@ func (r *modelTokenCardRepository) GetAdminSummary(ctx context.Context, filter s
 			&row.TotalCards, &row.SealedCards, &row.ListedCards, &row.ActiveCards,
 			&row.PendingCards, &row.ExhaustedCards,
 			&row.TotalUnits, &row.UsedUnits, &row.RemainingUnits,
+			&row.MaxCoveredCost, &row.UsedCoveredCost, &row.RemainingCoveredCost,
 		); err != nil {
 			return nil, err
 		}
@@ -328,7 +345,7 @@ func (r *modelTokenCardRepository) GetAdminCardLedgerDetail(ctx context.Context,
 		rows, err := r.db.QueryContext(ctx, `
 			SELECT id, card_id, user_id, api_key_id, request_id, COALESCE(reservation_id, ''),
 				usage_log_id, COALESCE(requested_model, ''), COALESCE(effective_billing_model, ''),
-				units_deducted, token_breakdown, covered_cost, remaining_after, created_at
+				units_deducted, token_breakdown, covered_cost, remaining_after, remaining_cost_after, created_at
 			FROM user_model_token_card_ledgers
 			WHERE card_id = $1
 			ORDER BY id DESC
@@ -341,7 +358,7 @@ func (r *modelTokenCardRepository) GetAdminCardLedgerDetail(ctx context.Context,
 			var l service.ModelTokenCardLedger
 			if err := rows.Scan(&l.ID, &l.CardID, &l.UserID, &l.APIKeyID, &l.RequestID, &l.ReservationID,
 				&l.UsageLogID, &l.RequestedModel, &l.EffectiveBillingModel, &l.UnitsDeducted,
-				&l.TokenBreakdown, &l.CoveredCost, &l.RemainingAfter, &l.CreatedAt); err != nil {
+				&l.TokenBreakdown, &l.CoveredCost, &l.RemainingAfter, &l.RemainingCostAfter, &l.CreatedAt); err != nil {
 				return nil, err
 			}
 			ledgers = append(ledgers, &l)

@@ -29,6 +29,7 @@ func (r *portalEcosystemRepository) ListMarketBroadcasts(ctx context.Context, li
 			COALESCE(c.display_label, ''),
 			COALESCE(c.theme, ''),
 			COALESCE(c.total_units, 0),
+			c.max_covered_cost, COALESCE(c.used_covered_cost, 0),
 			COALESCE(c.created_by, 0),
 			COALESCE(a.username, ''),
 			COALESCE(a.email, ''),
@@ -68,6 +69,7 @@ func (r *portalEcosystemRepository) ListMarketBroadcasts(ctx context.Context, li
 			&item.DisplayLabel,
 			&item.Theme,
 			&item.TotalUnits,
+			&item.MaxCoveredCost, &item.UsedCoveredCost,
 			&actorID,
 			&actorName,
 			&actorMail,
@@ -121,6 +123,7 @@ func (r *portalEcosystemRepository) GetCardProvenance(ctx context.Context, codeO
 			COALESCE(c.display_label, ''),
 			COALESCE(c.theme, ''),
 			COALESCE(c.total_units, 0),
+			c.max_covered_cost, COALESCE(c.used_covered_cost, 0),
 			COALESCE(c.status, ''),
 			COALESCE(NULLIF(c.source, ''), 'admin_grant'),
 			COALESCE(c.created_by, 0),
@@ -146,6 +149,7 @@ func (r *portalEcosystemRepository) GetCardProvenance(ctx context.Context, codeO
 		&out.DisplayLabel,
 		&out.Theme,
 		&out.TotalUnits,
+		&out.MaxCoveredCost, &out.UsedCoveredCost,
 		&out.Status,
 		&out.Source,
 		&issuerID,
@@ -239,11 +243,11 @@ func (r *portalEcosystemRepository) GetCardProvenance(ctx context.Context, codeO
 		defer tRows.Close()
 		for tRows.Next() {
 			var (
-				sid, bid   int64
-				snm, sem   string
-				bnm, bem   string
-				price      int64
-				ts         time.Time
+				sid, bid int64
+				snm, sem string
+				bnm, bem string
+				price    int64
+				ts       time.Time
 			)
 			if scanErr := tRows.Scan(&sid, &snm, &sem, &bid, &bnm, &bem, &price, &ts); scanErr == nil {
 				seller := service.MaskPublicIdentity(snm, sem, sid)

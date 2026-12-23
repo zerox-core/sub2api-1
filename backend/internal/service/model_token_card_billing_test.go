@@ -21,6 +21,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/repository"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
 )
 
@@ -67,6 +68,7 @@ func (f *finiteReward) ReserveUnits(_ context.Context, p service.ModelTokenCardR
 		}
 		if f.units.CompareAndSwap(n, n-take) {
 			result.ReservedUnits = take
+			result.CostFullyReserved = take >= p.Units
 			result.Reservations = []service.ModelTokenCardReservation{{ReservationID: uuid.NewString(), CardID: 7, ReservedUnits: take}}
 			return result, nil
 		}
@@ -194,7 +196,7 @@ func TestRewardReservationCap(t *testing.T) {
 		hold, full, err := service.ReserveModelTokenCard(ctx, key, "gpt-6", "openai",
 			service.InflightEstimateRequest{BodyBytes: tokens - 2, MaxTokens: 1})
 		require.NoError(t, err)
-		require.True(t, full)
+		require.Equal(t, tokens <= 100_000, full)
 		require.NotNil(t, hold)
 		require.Len(t, hold.Reservations, 1)
 		require.EqualValues(t, min(int64(tokens)*service.RewardUnitsPerToken, int64(limit)), hold.Reservations[0].ReservedUnits)
@@ -314,6 +316,136 @@ func TestRewardApplyTransaction(t *testing.T) {
 	}
 }
 
+func TestRewardDualBoundSettlement(t *testing.T) {
+	t.Run("fractional_cap_no_overlap_across_cards", func(t *testing.T) {
+		db, m, err := sqlmock.New()
+		require.NoError(t, err)
+		defer db.Close()
+		repo := repository.NewUsageBillingRepository(nil, db)
+		cap1 := decimal.RequireFromString("0.015")
+		c := &service.UsageBillingCommand{
+			RequestID: "r-frac", UserID: 42, APIKeyID: 5, Model: "alias", EffectiveBillingModel: "gpt-6",
+			GrossActualCost: 1, BalanceCost: 1, APIKeyQuotaCost: 1, APIKeyRateLimitCost: 1, InputTokens: 10,
+			RewardHold: &service.ModelTokenCardHold{
+				RequestID: "r-frac", EstimatedModel: "gpt-6",
+				Reservations: []service.ModelTokenCardReservation{
+					{CardID: 7, ReservationID: "h1", ReservedUnits: 20, ReservedCoveredCost: cap1},
+					{CardID: 8, ReservationID: "h2", ReservedUnits: 80, ReservedCoveredCost: decimal.Zero},
+				},
+			},
+		}
+		m.ExpectBegin()
+		m.ExpectQuery("INSERT INTO usage_billing_dedup").WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(1))
+		m.ExpectQuery("FROM usage_billing_dedup_archive").WillReturnRows(sqlmock.NewRows([]string{"request_fingerprint"}))
+		holds := sqlmock.NewRows([]string{"reservation_id", "card_id", "reserved_units", "reserved_covered_cost"}).
+			AddRow("h1", 7, 20, "0.015").
+			AddRow("h2", 8, 80, "0")
+		m.ExpectQuery("FROM user_model_token_card_reservations.*status='reserved'.*FOR UPDATE").
+			WithArgs(`{"h1","h2"}`, 42, 5, "r-frac", "gpt-6").WillReturnRows(holds)
+		cards := addModelTokenCardWithCostCap(modelTokenCardRows(), 7, 20, "0.015", "0", "0.015", "active", nil)
+		cards = addModelTokenCardWithCostCap(cards, 8, 80, nil, "0", "0", "active", nil)
+		m.ExpectQuery("ORDER BY priority DESC, expires_at ASC NULLS LAST, id ASC FOR UPDATE").WillReturnRows(cards)
+
+		// Card 7: cap $0.015 allows at most 1 unit ($0.01) without overlapping card 8.
+		m.ExpectExec("UPDATE user_model_token_card_reservations").WithArgs("h1", "settled", int64(1), decimal.RequireFromString("0.01")).WillReturnResult(sqlmock.NewResult(0, 1))
+		m.ExpectQuery("UPDATE user_model_token_cards.*exhausted").WithArgs(int64(7), int64(20), cap1, int64(1), decimal.RequireFromString("0.01")).
+			WillReturnRows(sqlmock.NewRows([]string{"remaining", "remaining_cost"}).AddRow(99, "0.005"))
+		m.ExpectExec("INSERT INTO user_model_token_card_ledgers").WithArgs(int64(7), int64(42), int64(5), "r-frac", "h1", "alias", "gpt-6", int64(1), sqlmock.AnyArg(), decimal.RequireFromString("0.01"), int64(99), sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(1, 1))
+
+		// Card 8: unlimited, covers remaining 99 units ($0.99), leaving $0 residual.
+		m.ExpectExec("UPDATE user_model_token_card_reservations").WithArgs("h2", "settled", int64(99), decimal.RequireFromString("0.99")).WillReturnResult(sqlmock.NewResult(0, 1))
+		m.ExpectQuery("UPDATE user_model_token_cards.*exhausted").WithArgs(int64(8), int64(80), decimal.Zero, int64(99), decimal.RequireFromString("0.99")).
+			WillReturnRows(sqlmock.NewRows([]string{"remaining", "remaining_cost"}).AddRow(1, nil))
+		m.ExpectExec("INSERT INTO user_model_token_card_ledgers").WithArgs(int64(8), int64(42), int64(5), "r-frac", "h2", "alias", "gpt-6", int64(99), sqlmock.AnyArg(), decimal.RequireFromString("0.99"), int64(1), nil).WillReturnResult(sqlmock.NewResult(1, 1))
+
+		m.ExpectQuery("UPDATE api_keys SET quota_used").WithArgs(1.0, 5, sqlmock.AnyArg(), sqlmock.AnyArg()).WillReturnRows(sqlmock.NewRows([]string{"exhausted"}).AddRow(false))
+		m.ExpectExec("UPDATE api_keys SET usage_5h").WithArgs(1.0, 5).WillReturnResult(sqlmock.NewResult(0, 1))
+		m.ExpectCommit()
+
+		got, err := repo.Apply(t.Context(), c)
+		require.NoError(t, err)
+		require.EqualValues(t, 100, got.RewardUnitsUsed)
+		require.Equal(t, 1.0, got.RewardCoveredCost)
+		require.Zero(t, got.BalanceCharged)
+		require.NoError(t, m.ExpectationsWereMet())
+	})
+
+	t.Run("revoked_held_card_capped_to_reserved_hold", func(t *testing.T) {
+		db, m, err := sqlmock.New()
+		require.NoError(t, err)
+		defer db.Close()
+		repo := repository.NewUsageBillingRepository(nil, db)
+		heldCost := decimal.RequireFromString("0.20")
+		c := &service.UsageBillingCommand{
+			RequestID: "r-revoked", UserID: 42, APIKeyID: 5, Model: "alias", EffectiveBillingModel: "gpt-6",
+			GrossActualCost: 1, BalanceCost: 1, APIKeyQuotaCost: 1, APIKeyRateLimitCost: 1, InputTokens: 10,
+			RewardHold: &service.ModelTokenCardHold{
+				RequestID: "r-revoked", EstimatedModel: "gpt-6",
+				Reservations: []service.ModelTokenCardReservation{
+					{CardID: 7, ReservationID: "h1", ReservedUnits: 30, ReservedCoveredCost: heldCost},
+				},
+			},
+		}
+		m.ExpectBegin()
+		m.ExpectQuery("INSERT INTO usage_billing_dedup").WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(1))
+		m.ExpectQuery("FROM usage_billing_dedup_archive").WillReturnRows(sqlmock.NewRows([]string{"request_fingerprint"}))
+		holds := sqlmock.NewRows([]string{"reservation_id", "card_id", "reserved_units", "reserved_covered_cost"}).
+			AddRow("h1", 7, 30, "0.20")
+		m.ExpectQuery("FROM user_model_token_card_reservations.*status='reserved'.*FOR UPDATE").
+			WithArgs(`{"h1"}`, 42, 5, "r-revoked", "gpt-6").WillReturnRows(holds)
+		now := time.Now()
+		cards := addModelTokenCardWithCostCap(modelTokenCardRows(), 7, 30, "1.00", "0", "0.20", "revoked", now)
+		m.ExpectQuery("ORDER BY priority DESC, expires_at ASC NULLS LAST, id ASC FOR UPDATE").WillReturnRows(cards)
+
+		// Revoked card may only use up to reservedCost ($0.20 -> 20 units), NOT the full $1.00 cap.
+		m.ExpectExec("UPDATE user_model_token_card_reservations").WithArgs("h1", "settled", int64(20), decimal.RequireFromString("0.20")).WillReturnResult(sqlmock.NewResult(0, 1))
+		m.ExpectQuery("UPDATE user_model_token_cards.*exhausted").WithArgs(int64(7), int64(30), heldCost, int64(20), decimal.RequireFromString("0.20")).
+			WillReturnRows(sqlmock.NewRows([]string{"remaining", "remaining_cost"}).AddRow(80, "0.80"))
+		m.ExpectExec("INSERT INTO user_model_token_card_ledgers").WithArgs(int64(7), int64(42), int64(5), "r-revoked", "h1", "alias", "gpt-6", int64(20), sqlmock.AnyArg(), decimal.RequireFromString("0.20"), int64(80), sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(1, 1))
+
+		m.ExpectQuery("UPDATE users").WithArgs(0.8, 42).WillReturnRows(sqlmock.NewRows([]string{"balance"}).AddRow(9.2))
+		m.ExpectQuery("UPDATE api_keys SET quota_used").WithArgs(1.0, 5, sqlmock.AnyArg(), sqlmock.AnyArg()).WillReturnRows(sqlmock.NewRows([]string{"exhausted"}).AddRow(false))
+		m.ExpectExec("UPDATE api_keys SET usage_5h").WithArgs(1.0, 5).WillReturnResult(sqlmock.NewResult(0, 1))
+		m.ExpectCommit()
+
+		got, err := repo.Apply(t.Context(), c)
+		require.NoError(t, err)
+		require.EqualValues(t, 20, got.RewardUnitsUsed)
+		require.Equal(t, 0.2, got.RewardCoveredCost)
+		require.Equal(t, 0.8, got.BalanceCharged)
+		require.NoError(t, m.ExpectationsWereMet())
+	})
+
+	t.Run("reservation_scan_error_returns_error_and_rolls_back", func(t *testing.T) {
+		db, m, err := sqlmock.New()
+		require.NoError(t, err)
+		defer db.Close()
+		repo := repository.NewUsageBillingRepository(nil, db)
+		c := &service.UsageBillingCommand{
+			RequestID: "r-scanerr", UserID: 42, APIKeyID: 5, Model: "alias", EffectiveBillingModel: "gpt-6",
+			GrossActualCost: 1, BalanceCost: 1, InputTokens: 10,
+			RewardHold: &service.ModelTokenCardHold{
+				RequestID: "r-scanerr", EstimatedModel: "gpt-6",
+				Reservations: []service.ModelTokenCardReservation{
+					{CardID: 7, ReservationID: "h1", ReservedUnits: 30},
+				},
+			},
+		}
+		m.ExpectBegin()
+		m.ExpectQuery("INSERT INTO usage_billing_dedup").WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(1))
+		m.ExpectQuery("FROM usage_billing_dedup_archive").WillReturnRows(sqlmock.NewRows([]string{"request_fingerprint"}))
+		holds := sqlmock.NewRows([]string{"reservation_id", "card_id", "reserved_units", "reserved_covered_cost"}).
+			AddRow("h1", 7, "not-an-int", "0")
+		m.ExpectQuery("FROM user_model_token_card_reservations.*status='reserved'.*FOR UPDATE").
+			WithArgs(`{"h1"}`, 42, 5, "r-scanerr", "gpt-6").WillReturnRows(holds)
+		m.ExpectRollback()
+
+		_, err = repo.Apply(t.Context(), c)
+		require.Error(t, err)
+		require.NoError(t, m.ExpectationsWereMet())
+	})
+}
+
 // Opt in with REWARD_TEST_PG_BIN pointing to a PostgreSQL bin directory.
 // A private cluster keeps the contention test independent of application data.
 func rewardTestDatabase(t *testing.T) *sql.DB {
@@ -379,7 +511,7 @@ func TestRewardPostgresContention(t *testing.T) {
  upstream_endpoint text,cache_ttl_overridden boolean,long_context_billing_applied boolean,channel_id bigint,model_mapping_chain text,billing_tier text,
  billing_mode text,account_stats_cost numeric,upstream_request_id text,session_id text,native_compaction_v2 boolean,created_at timestamptz,
  unique(request_id,api_key_id));`)
-	for _, file := range []string{"243_add_model_token_cards.sql", "244_add_reward_usage_log_fields.sql", "247_reconcile_reward_card_display_and_code.sql"} {
+	for _, file := range []string{"243_add_model_token_cards.sql", "244_add_reward_usage_log_fields.sql", "247_reconcile_reward_card_display_and_code.sql", "249_add_reward_card_cost_cap.sql"} {
 		sqlBytes, e := os.ReadFile("../../migrations/" + file)
 		require.NoError(t, e)
 		exec(string(sqlBytes))

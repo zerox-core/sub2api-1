@@ -5,6 +5,8 @@ import (
 	"math"
 	"strings"
 	"time"
+
+	"github.com/shopspring/decimal"
 )
 
 const (
@@ -82,17 +84,20 @@ type AdminRewardCardItem struct {
 
 // AdminRewardCardSKUSummary aggregates cards by SKU / model label.
 type AdminRewardCardSKUSummary struct {
-	SKUCode        string `json:"sku_code"`
-	DisplayLabel   string `json:"display_label"`
-	TotalCards     int64  `json:"total_cards"`
-	SealedCards    int64  `json:"sealed_cards"`
-	ListedCards    int64  `json:"listed_cards"`
-	ActiveCards    int64  `json:"active_cards"`
-	PendingCards   int64  `json:"pending_claim_cards"`
-	ExhaustedCards int64  `json:"exhausted_cards"`
-	TotalUnits     int64  `json:"total_units"`
-	UsedUnits      int64  `json:"used_units"`
-	RemainingUnits int64  `json:"remaining_units"`
+	SKUCode              string           `json:"sku_code"`
+	DisplayLabel         string           `json:"display_label"`
+	TotalCards           int64            `json:"total_cards"`
+	SealedCards          int64            `json:"sealed_cards"`
+	ListedCards          int64            `json:"listed_cards"`
+	ActiveCards          int64            `json:"active_cards"`
+	PendingCards         int64            `json:"pending_claim_cards"`
+	ExhaustedCards       int64            `json:"exhausted_cards"`
+	TotalUnits           int64            `json:"total_units"`
+	UsedUnits            int64            `json:"used_units"`
+	RemainingUnits       int64            `json:"remaining_units"`
+	MaxCoveredCost       *decimal.Decimal `json:"max_covered_cost,omitempty"`
+	UsedCoveredCost      decimal.Decimal  `json:"used_covered_cost"`
+	RemainingCoveredCost decimal.Decimal  `json:"remaining_covered_cost"`
 }
 
 // AdminRewardCardUserSummary aggregates distributed cards per user.
@@ -116,21 +121,26 @@ type AdminRewardCardUserSummary struct {
 
 // AdminRewardCardSummary provides top-level KPIs and grouped breakdowns for the admin panel.
 type AdminRewardCardSummary struct {
-	TotalCards         int64                        `json:"total_cards"`
-	SealedCards        int64                        `json:"sealed_cards"`
-	ListedCards        int64                        `json:"listed_cards"`
-	ActiveCards        int64                        `json:"active_cards"`
-	PendingClaimCards  int64                        `json:"pending_claim_cards"`
-	ExhaustedCards     int64                        `json:"exhausted_cards"`
-	ExpiredCards       int64                        `json:"expired_cards"`
-	RevokedCards       int64                        `json:"revoked_cards"`
-	TotalUnits         int64                        `json:"total_units"`
-	UsedUnits          int64                        `json:"used_units"`
-	ReservedUnits      int64                        `json:"reserved_units"`
-	RemainingUnits     int64                        `json:"remaining_units"`
-	TotalLedgerEntries int64                        `json:"total_ledger_entries"`
-	BySKU              []AdminRewardCardSKUSummary  `json:"by_sku"`
-	ByUser             []AdminRewardCardUserSummary `json:"by_user"`
+	TotalCards          int64                        `json:"total_cards"`
+	SealedCards         int64                        `json:"sealed_cards"`
+	ListedCards         int64                        `json:"listed_cards"`
+	ActiveCards         int64                        `json:"active_cards"`
+	PendingClaimCards   int64                        `json:"pending_claim_cards"`
+	ExhaustedCards      int64                        `json:"exhausted_cards"`
+	ExpiredCards        int64                        `json:"expired_cards"`
+	RevokedCards        int64                        `json:"revoked_cards"`
+	TotalUnits          int64                        `json:"total_units"`
+	UsedUnits           int64                        `json:"used_units"`
+	ReservedUnits       int64                        `json:"reserved_units"`
+	RemainingUnits      int64                        `json:"remaining_units"`
+	TotalMaxCoveredCost   decimal.Decimal              `json:"total_max_covered_cost"`
+	UsedCoveredCost       decimal.Decimal              `json:"used_covered_cost"`
+	CappedUsedCoveredCost decimal.Decimal              `json:"capped_used_covered_cost"`
+	ReservedCoveredCost   decimal.Decimal              `json:"reserved_covered_cost"`
+	UncappedCards         int64                        `json:"uncapped_cards"`
+	TotalLedgerEntries    int64                        `json:"total_ledger_entries"`
+	BySKU               []AdminRewardCardSKUSummary  `json:"by_sku"`
+	ByUser              []AdminRewardCardUserSummary `json:"by_user"`
 }
 
 // AdminRewardCardEvent represents a lifecycle or circulation event for a card.

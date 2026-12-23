@@ -1,4 +1,5 @@
 import { apiClient } from './client'
+import type { DecimalJson, NullableDecimalJson } from '@/utils/rewardCard'
 
 export type RewardCardTheme =
   | 'obsidian-gold'
@@ -31,6 +32,9 @@ export interface ModelTokenCard {
   total_units: number
   used_units: number
   reserved_units: number
+  max_covered_cost?: NullableDecimalJson
+  used_covered_cost?: DecimalJson
+  reserved_covered_cost?: DecimalJson
   weight_policy_version?: number
   starts_at?: string | null
   claimed_at?: string | null
@@ -62,6 +66,9 @@ export interface AdminRewardCardSKUSummary {
   total_units: number
   used_units: number
   remaining_units: number
+  max_covered_cost?: NullableDecimalJson
+  used_covered_cost?: DecimalJson
+  remaining_covered_cost?: DecimalJson
 }
 
 export interface AdminRewardCardUserSummary {
@@ -95,6 +102,11 @@ export interface AdminRewardCardSummary {
   used_units: number
   reserved_units: number
   remaining_units: number
+  total_max_covered_cost?: DecimalJson
+  used_covered_cost?: DecimalJson
+  capped_used_covered_cost?: DecimalJson
+  reserved_covered_cost?: DecimalJson
+  uncapped_cards?: number
   total_ledger_entries: number
   by_sku: AdminRewardCardSKUSummary[]
   by_user: AdminRewardCardUserSummary[]
@@ -131,7 +143,8 @@ export interface ModelTokenCardLedger {
   effective_billing_model: string
   units_deducted: number
   token_breakdown: Record<string, unknown> | null
-  covered_cost: number
+  covered_cost: DecimalJson
+  remaining_cost_after?: NullableDecimalJson
   remaining_after: number
   created_at: string
 }
@@ -144,6 +157,7 @@ export interface GrantRewardCardRequest {
   model_patterns: string[]
   platforms: string[]
   total_tokens: number
+  max_covered_cost?: NullableDecimalJson
   priority: number
   require_claim: boolean
   initial_status?: 'pending_claim' | 'active'

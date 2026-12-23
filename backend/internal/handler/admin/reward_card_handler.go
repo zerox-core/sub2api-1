@@ -10,6 +10,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
+	"github.com/shopspring/decimal"
 )
 
 type RewardCardHandler struct{ cards *service.RewardCardService }
@@ -98,19 +99,20 @@ func (h *RewardCardHandler) Ledger(c *gin.Context) {
 }
 
 type grantRewardCardRequest struct {
-	UserID        int64      `json:"user_id" binding:"gt=0"`
-	Title         string     `json:"title" binding:"required"`
-	DisplayLabel  string     `json:"display_label"`
-	Theme         string     `json:"theme"`
-	ModelPatterns []string   `json:"model_patterns"`
-	Platforms     []string   `json:"platforms"`
-	TotalTokens   int64      `json:"total_tokens"`
-	Priority      int        `json:"priority"`
-	RequireClaim  bool       `json:"require_claim"`
-	InitialStatus string     `json:"initial_status"`
-	ExpiresAt     *time.Time `json:"expires_at"`
-	NotifyInApp   bool       `json:"notify_in_app"`
-	EmailPolicy   string     `json:"email_policy"`
+	UserID         int64            `json:"user_id" binding:"gt=0"`
+	Title          string           `json:"title" binding:"required"`
+	DisplayLabel   string           `json:"display_label"`
+	Theme          string           `json:"theme"`
+	ModelPatterns  []string         `json:"model_patterns"`
+	Platforms      []string         `json:"platforms"`
+	TotalTokens    int64            `json:"total_tokens"`
+	MaxCoveredCost *decimal.Decimal `json:"max_covered_cost"`
+	Priority       int              `json:"priority"`
+	RequireClaim   bool             `json:"require_claim"`
+	InitialStatus  string           `json:"initial_status"`
+	ExpiresAt      *time.Time       `json:"expires_at"`
+	NotifyInApp    bool             `json:"notify_in_app"`
+	EmailPolicy    string           `json:"email_policy"`
 }
 
 func (h *RewardCardHandler) Grant(c *gin.Context) {
@@ -124,9 +126,13 @@ func (h *RewardCardHandler) Grant(c *gin.Context) {
 		response.BadRequest(c, "Invalid reward card request")
 		return
 	}
+	if !service.ValidateMaxCoveredCost(req.MaxCoveredCost) {
+		response.BadRequest(c, "Invalid max_covered_cost")
+		return
+	}
 	inputCard := &service.ModelTokenCard{
 		UserID: req.UserID, Title: req.Title, DisplayLabel: req.DisplayLabel, Theme: req.Theme, ModelPatterns: req.ModelPatterns, Platforms: req.Platforms,
-		Priority: req.Priority, ExpiresAt: req.ExpiresAt, CreatedBy: &subject.UserID,
+		Priority: req.Priority, ExpiresAt: req.ExpiresAt, CreatedBy: &subject.UserID, MaxCoveredCost: req.MaxCoveredCost,
 	}
 	var (
 		card *service.ModelTokenCard

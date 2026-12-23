@@ -171,6 +171,8 @@ function respond(config: InternalAxiosRequestConfig) {
         total_units: series[c.sku].units * 10,
         used_units: (series[c.sku].units - c.left) * 10,
         reserved_units: 0,
+        max_covered_cost: c.max_covered_cost ?? null,
+        used_covered_cost: c.used_covered_cost ?? 0,
         status: c.status === 'spent' ? 'exhausted' : c.status,
         expires_at: expires,
         created_at: created,

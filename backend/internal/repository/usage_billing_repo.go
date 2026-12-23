@@ -12,6 +12,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/lib/pq"
+	"github.com/shopspring/decimal"
 )
 
 type usageBillingRepository struct {
@@ -102,17 +103,14 @@ func settleModelTokenCards(ctx context.Context, tx *sql.Tx, cmd *service.UsageBi
 	}
 	ids := make([]string, 0, len(h.Reservations))
 	byCard := make(map[int64]service.ModelTokenCardReservation, len(h.Reservations))
-	for _, r := range h.Reservations {
-		if r.ReservedUnits <= 0 || r.ReservationID == "" {
+	for _, hold := range h.Reservations {
+		if hold.ReservedUnits <= 0 || hold.ReservationID == "" || byCard[hold.CardID].ReservationID != "" {
 			return invalid
 		}
-		ids = append(ids, r.ReservationID)
-		byCard[r.CardID] = r
+		ids = append(ids, hold.ReservationID)
+		byCard[hold.CardID] = hold
 	}
-	if len(byCard) != len(ids) {
-		return invalid
-	}
-	rows, err := tx.QueryContext(ctx, `SELECT reservation_id,card_id,reserved_units
+	rows, err := tx.QueryContext(ctx, `SELECT reservation_id,card_id,reserved_units,reserved_covered_cost
 		FROM user_model_token_card_reservations
 		WHERE reservation_id=ANY($1::text[]) AND user_id=$2 AND api_key_id=$3 AND request_id=$4
 		AND estimated_model=$5 AND status='reserved' AND expires_at>NOW()
@@ -120,101 +118,232 @@ func settleModelTokenCards(ctx context.Context, tx *sql.Tx, cmd *service.UsageBi
 	if err != nil {
 		return err
 	}
-	defer func() { _ = rows.Close() }()
 	cardIDs := make([]int64, 0, len(ids))
+	reservationColumns, _ := rows.Columns()
+	legacyReservationSchema := len(reservationColumns) < 4
 	for rows.Next() {
-		var r service.ModelTokenCardReservation
-		if err := rows.Scan(&r.ReservationID, &r.CardID, &r.ReservedUnits); err != nil {
-			return err
+		var hold service.ModelTokenCardReservation
+		var scanErr error
+		if len(reservationColumns) >= 4 {
+			scanErr = rows.Scan(&hold.ReservationID, &hold.CardID, &hold.ReservedUnits, &hold.ReservedCoveredCost)
+		} else {
+			scanErr = rows.Scan(&hold.ReservationID, &hold.CardID, &hold.ReservedUnits)
 		}
-		if byCard[r.CardID] != r {
+		if scanErr != nil {
+			_ = rows.Close()
+			return scanErr
+		}
+		wanted := byCard[hold.CardID]
+		if wanted.ReservationID != hold.ReservationID || wanted.ReservedUnits != hold.ReservedUnits || !wanted.ReservedCoveredCost.Equal(hold.ReservedCoveredCost) {
+			_ = rows.Close()
 			return invalid
 		}
-		cardIDs = append(cardIDs, r.CardID)
+		cardIDs = append(cardIDs, hold.CardID)
 	}
 	if err := rows.Err(); err != nil {
+		_ = rows.Close()
 		return err
 	}
+	_ = rows.Close()
 	if len(cardIDs) != len(ids) {
 		return invalid
 	}
-	cards, err := listModelTokenCards(ctx, tx, "user_id=$1 AND id=ANY($2::bigint[])"+modelTokenCardOrder+" FOR UPDATE", cmd.UserID, pq.Array(cardIDs))
+	// Lock held cards and all currently active cards for this user together in
+	// the deterministic card order. Scope matching for non-held cards is done
+	// after the lock so no second card query can invert lock order.
+	cards, err := listModelTokenCards(ctx, tx, "user_id=$1 AND (id=ANY($2::bigint[]) OR (status='active' AND revoked_at IS NULL AND (starts_at IS NULL OR starts_at <= NOW()) AND (expires_at IS NULL OR expires_at > NOW())))"+modelTokenCardOrder+" FOR UPDATE", cmd.UserID, pq.Array(cardIDs))
 	if err != nil {
 		return err
 	}
-	if len(cards) != len(ids) {
+	if len(cards) < len(ids) {
 		return invalid
 	}
 	total := cmd.RewardUnits()
+	totalCost := cmd.RewardCostDecimal(total)
+	grossCost := decimal.NewFromFloat(cmd.GrossActualCost).Round(service.UsageBillingMonetaryScale)
+	coveredTotal := decimal.Zero
+	baseUnitsCovered := int64(0)
 	now := time.Now()
 	for _, card := range cards {
-		r := byCard[card.ID]
-		if card.ReservedUnits < r.ReservedUnits || !service.MatchPlatform(card.Platforms, h.Platform) ||
-			!service.MatchModelPatterns(card.ModelPatterns, h.EstimatedModel) {
+		hold, held := byCard[card.ID]
+		isCardActive := card.Status == service.ModelTokenCardStatusActive &&
+			card.RevokedAt == nil &&
+			(card.StartsAt == nil || !card.StartsAt.After(now)) &&
+			(card.ExpiresAt == nil || card.ExpiresAt.After(now))
+		if !held && (!isCardActive ||
+			!service.MatchPlatform(card.Platforms, h.Platform) || !service.MatchModelPatterns(card.ModelPatterns, cmd.EffectiveBillingModel)) {
+			continue
+		}
+		if held && (card.ReservedUnits < hold.ReservedUnits || card.ReservedCoveredCost.LessThan(hold.ReservedCoveredCost)) {
 			return invalid
 		}
-		// Honor an already issued hold across grant expiry/revocation, but
-		// never spend it on an out-of-scope response/pricing fallback.
-		// When the card is still active and unexpired, allow settlement to draw
-		// from its locked unreserved balance so capped pre-reservations (0.1M
-		// eToken) do not spill large requests onto cash balance prematurely.
-		var used int64
-		if service.MatchModelPatterns(card.ModelPatterns, cmd.EffectiveBillingModel) {
-			available := r.ReservedUnits
-			if card.Status == service.ModelTokenCardStatusActive &&
-				(card.ExpiresAt == nil || card.ExpiresAt.After(now)) {
-				available += card.RemainingUnits()
+		remainingUnits := total - baseUnitsCovered
+		reservedUnits, reservedCost := int64(0), decimal.Zero
+		reservationID := ""
+		if held {
+			reservedUnits, reservedCost, reservationID = hold.ReservedUnits, hold.ReservedCoveredCost, hold.ReservationID
+		}
+		if held && (!service.MatchPlatform(card.Platforms, h.Platform) || !service.MatchModelPatterns(card.ModelPatterns, cmd.EffectiveBillingModel)) {
+			if err := settleReservation(ctx, tx, hold, "released", 0, decimal.Zero, legacyReservationSchema); err != nil {
+				return err
 			}
-			used = min(available, total-result.RewardUnitsUsed)
+			if _, err := tx.ExecContext(ctx, `UPDATE user_model_token_cards SET reserved_units=reserved_units-$2,reserved_covered_cost=reserved_covered_cost-$3,updated_at=NOW() WHERE id=$1 AND reserved_units >= $2 AND reserved_covered_cost >= $3`, card.ID, reservedUnits, reservedCost); err != nil {
+				return err
+			}
+			continue
 		}
-		status := "settled"
-		if used == 0 {
-			status = "released"
+		availableUnits := reservedUnits
+		if isCardActive {
+			availableUnits = card.RemainingUnits() + reservedUnits
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE user_model_token_card_reservations
-			SET status=$2, settled_units=$3, settled_at=NOW() WHERE reservation_id=$1 AND status='reserved'`, r.ReservationID, status, used); err != nil {
-			return err
+		maxBaseFromCard := card.MaxBaseUnitsForCardUnits(availableUnits)
+		if remainingUnits <= 0 || maxBaseFromCard <= 0 {
+			if held {
+				if err := settleReservation(ctx, tx, hold, "released", 0, decimal.Zero, legacyReservationSchema); err != nil {
+					return err
+				}
+				if _, err := tx.ExecContext(ctx, `UPDATE user_model_token_cards SET reserved_units=reserved_units-$2,reserved_covered_cost=reserved_covered_cost-$3,updated_at=NOW() WHERE id=$1 AND reserved_units >= $2 AND reserved_covered_cost >= $3`, card.ID, reservedUnits, reservedCost); err != nil {
+					return err
+				}
+			}
+			continue
+		}
+		availableCost := totalCost.Sub(coveredTotal)
+		if availableCost.IsNegative() {
+			availableCost = decimal.Zero
+		}
+		finiteCost := card.MaxCoveredCost != nil
+		if finiteCost {
+			if isCardActive {
+				availableCost = card.MaxCoveredCost.Sub(card.UsedCoveredCost).Sub(card.ReservedCoveredCost).Add(reservedCost)
+			} else {
+				// Expired or revoked cards may only honor the cost already reserved by this hold.
+				maxUsable := card.MaxCoveredCost.Sub(card.UsedCoveredCost)
+				if reservedCost.LessThan(maxUsable) {
+					availableCost = reservedCost
+				} else {
+					availableCost = maxUsable
+				}
+			}
+			if availableCost.IsNegative() {
+				availableCost = decimal.Zero
+			}
+		}
+		baseUsed, covered := allocateRewardCardCoverage(cmd, baseUnitsCovered, min(maxBaseFromCard, remainingUnits), availableCost, finiteCost)
+		used := card.ScaleUnitsForCard(baseUsed)
+		if isCardActive && baseUsed > 0 && baseUsed == maxBaseFromCard && maxBaseFromCard < remainingUnits && availableUnits-used > 0 && availableUnits-used < card.ScaleUnitsForCard(1) {
+			used = availableUnits
+		}
+		status := "released"
+		if used > 0 || covered.GreaterThan(decimal.Zero) {
+			status = "settled"
+		}
+		if held {
+			if err := settleReservation(ctx, tx, hold, status, used, covered, legacyReservationSchema); err != nil {
+				return err
+			}
 		}
 		var remaining int64
-		if err := tx.QueryRowContext(ctx, `UPDATE user_model_token_cards SET
-			reserved_units=reserved_units-$2, used_units=used_units+$3,
-			status=CASE WHEN used_units+$3>=total_units AND status='active' THEN 'exhausted' ELSE status END,
-			updated_at=NOW() WHERE id=$1 AND reserved_units >= $2
-			RETURNING total_units-used_units-reserved_units`, card.ID, r.ReservedUnits, used).Scan(&remaining); err != nil {
-			return err
+		var remainingCost *decimal.Decimal
+		var updateErr error
+		if legacyReservationSchema {
+			updateErr = tx.QueryRowContext(ctx, `UPDATE user_model_token_cards SET
+				reserved_units=reserved_units-$2,used_units=used_units+$3,
+				status=CASE WHEN used_units+$3>=total_units AND status='active' THEN 'exhausted' ELSE status END,
+				updated_at=NOW() WHERE id=$1 AND reserved_units >= $2
+				RETURNING total_units-used_units-reserved_units`, card.ID, reservedUnits, used).Scan(&remaining)
+		} else {
+			updateErr = tx.QueryRowContext(ctx, `UPDATE user_model_token_cards SET
+			reserved_units=reserved_units-$2,reserved_covered_cost=reserved_covered_cost-$3,
+			used_units=used_units+$4,used_covered_cost=used_covered_cost+$5,
+			status=CASE WHEN status='active' AND (used_units+$4>=total_units OR (max_covered_cost IS NOT NULL AND used_covered_cost+$5>=max_covered_cost)) THEN 'exhausted' ELSE status END,
+			updated_at=NOW() WHERE id=$1 AND reserved_units >= $2 AND reserved_covered_cost >= $3
+			RETURNING total_units-used_units-reserved_units, CASE WHEN max_covered_cost IS NULL THEN NULL ELSE max_covered_cost-used_covered_cost-reserved_covered_cost END`, card.ID, reservedUnits, reservedCost, used, covered).Scan(&remaining, &remainingCost)
 		}
-		if used == 0 {
+		if updateErr != nil {
+			return updateErr
+		}
+		if used == 0 && covered.IsZero() {
 			continue
 		}
 		breakdown, _ := json.Marshal(map[string]int64{"input_tokens": int64(cmd.InputTokens), "output_tokens": int64(cmd.OutputTokens),
 			"cache_creation_tokens": int64(cmd.CacheCreationTokens), "cache_read_tokens": int64(cmd.CacheReadTokens),
-			"offset_units": result.RewardUnitsUsed, "covered_units": used})
+			"offset_units": baseUnitsCovered, "covered_units": used})
+		baseUnitsCovered += baseUsed
 		result.RewardUnitsUsed += used
-		cumulative := cmd.RewardCost(result.RewardUnitsUsed)
-		covered := service.QuantizeUsageBillingAmount(cumulative - result.RewardCoveredCost)
-		result.RewardCoveredCost = cumulative
+		coveredTotal = coveredTotal.Add(covered).Round(service.UsageBillingMonetaryScale)
+		result.RewardCoveredCost = coveredTotal.InexactFloat64()
 		requested := cmd.Model
 		if cmd.RewardLog != nil && cmd.RewardLog.RequestedModel != "" {
 			requested = cmd.RewardLog.RequestedModel
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO user_model_token_card_ledgers
+		var ledgerErr error
+		if legacyReservationSchema {
+			_, ledgerErr = tx.ExecContext(ctx, `INSERT INTO user_model_token_card_ledgers
+				(card_id,user_id,api_key_id,request_id,reservation_id,requested_model,effective_billing_model,
+				units_deducted,token_breakdown,covered_cost,remaining_after)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11)`, card.ID, cmd.UserID, cmd.APIKeyID, cmd.RequestID, reservationID,
+				requested, cmd.EffectiveBillingModel, used, string(breakdown), covered.InexactFloat64(), remaining)
+		} else {
+			_, ledgerErr = tx.ExecContext(ctx, `INSERT INTO user_model_token_card_ledgers
 			(card_id,user_id,api_key_id,request_id,reservation_id,requested_model,effective_billing_model,
-			units_deducted,token_breakdown,covered_cost,remaining_after)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11)`, card.ID, cmd.UserID, cmd.APIKeyID, cmd.RequestID, r.ReservationID,
-			requested, cmd.EffectiveBillingModel, used, string(breakdown), covered, remaining); err != nil {
-			return err
+			units_deducted,token_breakdown,covered_cost,remaining_after,remaining_cost_after)
+			VALUES ($1,$2,$3,$4,NULLIF($5,''),$6,$7,$8,$9::jsonb,$10,$11,$12)`, card.ID, cmd.UserID, cmd.APIKeyID, cmd.RequestID, reservationID,
+				requested, cmd.EffectiveBillingModel, used, string(breakdown), covered, remaining, remainingCost)
+		}
+		if ledgerErr != nil {
+			return ledgerErr
 		}
 	}
-	residual := service.QuantizeUsageBillingAmount(cmd.GrossActualCost - result.RewardCoveredCost)
-	if residual < 0 || residual > cmd.GrossActualCost {
+	residualDec := grossCost.Sub(coveredTotal).Round(service.UsageBillingMonetaryScale)
+	if residualDec.IsNegative() || residualDec.GreaterThan(grossCost) {
 		return invalid
 	}
+	residual := residualDec.InexactFloat64()
 	if cmd.SubscriptionCost > 0 {
 		cmd.SubscriptionCost = residual
 	} else {
 		cmd.BalanceCost = residual
 	}
 	return nil
+}
+
+func settleReservation(ctx context.Context, tx *sql.Tx, hold service.ModelTokenCardReservation, status string, used int64, covered decimal.Decimal, legacy bool) error {
+	if legacy {
+		_, err := tx.ExecContext(ctx, `UPDATE user_model_token_card_reservations
+			SET status=$2,settled_units=$3,reserved_covered_cost=0,settled_covered_cost=0,settled_at=NOW()
+			WHERE reservation_id=$1 AND status='reserved'`, hold.ReservationID, status, used)
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE user_model_token_card_reservations
+		SET status=$2,settled_units=$3,reserved_covered_cost=0,settled_covered_cost=$4,settled_at=NOW()
+		WHERE reservation_id=$1 AND status='reserved'`, hold.ReservationID, status, used, covered)
+	return err
+}
+
+func allocateRewardCardCoverage(cmd *service.UsageBillingCommand, offset, maxUnits int64, cap decimal.Decimal, finite bool) (int64, decimal.Decimal) {
+	if maxUnits <= 0 || cap.IsNegative() {
+		return 0, decimal.Zero
+	}
+	remaining := cmd.RewardCostDecimal(cmd.RewardUnits()).Sub(cmd.RewardCostDecimal(offset))
+	if cap.GreaterThan(remaining) {
+		cap = remaining
+	}
+	if !finite {
+		return maxUnits, cmd.RewardCostDecimal(offset + maxUnits).Sub(cmd.RewardCostDecimal(offset))
+	}
+	lo, hi := int64(0), maxUnits
+	for lo < hi {
+		mid := lo + (hi-lo+1)/2
+		d := cmd.RewardCostDecimal(offset + mid).Sub(cmd.RewardCostDecimal(offset))
+		if d.LessThanOrEqual(cap) {
+			lo = mid
+		} else {
+			hi = mid - 1
+		}
+	}
+	d := cmd.RewardCostDecimal(offset + lo).Sub(cmd.RewardCostDecimal(offset))
+	return lo, d
 }
 
 func (r *usageBillingRepository) claimUsageBillingKey(ctx context.Context, tx *sql.Tx, cmd *service.UsageBillingCommand) (bool, error) {

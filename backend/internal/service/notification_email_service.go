@@ -521,6 +521,8 @@ func (s *NotificationEmailService) sampleVariables(ctx context.Context, event, l
 	variables["site_name"] = s.siteName(ctx)
 	if event == NotificationEmailEventRewardCardGranted {
 		variables["card_title"] = "Welcome bonus"
+		variables["max_covered_cost"] = "$5.00"
+		variables["used_covered_cost"] = "$0.00"
 		if locale == notificationEmailLocaleChinese {
 			variables["card_title"] = "新用户奖励卡"
 		}
@@ -1054,7 +1056,7 @@ var notificationEmailEventDefinitions = map[string]NotificationEmailEventInfo{
 		Description:  "Sent when a user receives a model token reward card.",
 		Category:     "billing",
 		Optional:     true,
-		Placeholders: append(append([]string{}, notificationEmailCommonPlaceholders...), "card_title", "total_tokens", "model_patterns", "expiry_time", "reward_cards_url", "unsubscribe_url"),
+		Placeholders: append(append([]string{}, notificationEmailCommonPlaceholders...), "card_title", "total_tokens", "max_covered_cost", "used_covered_cost", "model_patterns", "expiry_time", "reward_cards_url", "unsubscribe_url"),
 	},
 	NotificationEmailEventAuthVerifyCode: {
 		Event:        NotificationEmailEventAuthVerifyCode,
@@ -1181,8 +1183,8 @@ var notificationEmailOfficialTemplates = map[string]map[string]notificationEmail
 <p>Hello {{recipient_name}},</p>
 <div style="background:#191923;color:#f6d48a;border-radius:16px;padding:24px">
   <strong>{{card_title}}</strong>
-  <div style="font-size:28px;font-weight:bold">{{total_tokens}} tokens</div>
-  <div style="color:#fff">Eligible models ・ {{model_patterns}}<br>Expires ・ {{expiry_time}}</div>
+  <div style="font-size:28px;font-weight:bold">{{total_tokens}} eToken</div>
+  <div style="color:#fff">Cost cap ・ {{max_covered_cost}}<br>Covered cost used ・ {{used_covered_cost}}<br>Eligible models ・ {{model_patterns}}<br>Expires ・ {{expiry_time}}</div>
 </div>
 <p>Open your cards to check the terms and claim this reward if required.</p>
 <p><a class="button" href="{{reward_cards_url}}">View reward cards</a></p>
@@ -1194,8 +1196,8 @@ var notificationEmailOfficialTemplates = map[string]map[string]notificationEmail
 <p>{{recipient_name}}，您好！</p>
 <div style="background:#191923;color:#f6d48a;border-radius:16px;padding:24px">
   <strong>{{card_title}}</strong>
-  <div style="font-size:28px;font-weight:bold">{{total_tokens}} tokens</div>
-  <div style="color:#fff">适用模型 ・ {{model_patterns}}<br>到期时间 ・ {{expiry_time}}</div>
+  <div style="font-size:28px;font-weight:bold">{{total_tokens}} eToken</div>
+  <div style="color:#fff">最高抵扣上限 ・ {{max_covered_cost}}<br>已抵扣金额 ・ {{used_covered_cost}}<br>适用模型 ・ {{model_patterns}}<br>到期时间 ・ {{expiry_time}}</div>
 </div>
 <p>请在奖励卡页面查看使用规则。如卡片显示「待领取」，请先领取再使用。</p>
 <p><a class="button" href="{{reward_cards_url}}">查看奖励卡</a></p>

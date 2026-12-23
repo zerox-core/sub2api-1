@@ -6,6 +6,8 @@ import (
 	"math/big"
 	"strings"
 	"time"
+
+	"github.com/shopspring/decimal"
 )
 
 const (
@@ -14,18 +16,20 @@ const (
 )
 
 type MarketBroadcast struct {
-	ID            int64     `json:"id"`
-	EventType     string    `json:"event_type"` // admin_grant | gacha_draw
-	CardID        int64     `json:"card_id"`
-	CardCode      string    `json:"card_code"`
-	SKUCode       string    `json:"sku_code"`
-	Title         string    `json:"title"`
-	DisplayLabel  string    `json:"display_label"`
-	Theme         string    `json:"theme"`
-	TotalUnits    int64     `json:"total_units"`
-	ActorName     string    `json:"actor_name"`
-	RecipientName string    `json:"recipient_name"`
-	CreatedAt     time.Time `json:"created_at"`
+	ID              int64            `json:"id"`
+	EventType       string           `json:"event_type"` // admin_grant | gacha_draw
+	CardID          int64            `json:"card_id"`
+	CardCode        string           `json:"card_code"`
+	SKUCode         string           `json:"sku_code"`
+	Title           string           `json:"title"`
+	DisplayLabel    string           `json:"display_label"`
+	Theme           string           `json:"theme"`
+	TotalUnits      int64            `json:"total_units"`
+	MaxCoveredCost  *decimal.Decimal `json:"max_covered_cost,omitempty"`
+	UsedCoveredCost decimal.Decimal  `json:"used_covered_cost"`
+	ActorName       string           `json:"actor_name"`
+	RecipientName   string           `json:"recipient_name"`
+	CreatedAt       time.Time        `json:"created_at"`
 }
 
 type CardProvenanceEvent struct {
@@ -38,20 +42,22 @@ type CardProvenanceEvent struct {
 }
 
 type CardProvenance struct {
-	CardID        int64                 `json:"card_id"`
-	CardCode      string                `json:"card_code"`
-	SKUCode       string                `json:"sku_code"`
-	Title         string                `json:"title"`
-	DisplayLabel  string                `json:"display_label"`
-	Theme         string                `json:"theme"`
-	TotalUnits    int64                 `json:"total_units"`
-	Status        string                `json:"status"`
-	Source        string                `json:"source"`
-	IssuerName    string                `json:"issuer_name"`
-	RecipientName string                `json:"recipient_name"`
-	ExpiresAt     *time.Time            `json:"expires_at,omitempty"`
-	CreatedAt     time.Time             `json:"created_at"`
-	Events        []CardProvenanceEvent `json:"events"`
+	CardID          int64                 `json:"card_id"`
+	CardCode        string                `json:"card_code"`
+	SKUCode         string                `json:"sku_code"`
+	Title           string                `json:"title"`
+	DisplayLabel    string                `json:"display_label"`
+	Theme           string                `json:"theme"`
+	TotalUnits      int64                 `json:"total_units"`
+	MaxCoveredCost  *decimal.Decimal      `json:"max_covered_cost,omitempty"`
+	UsedCoveredCost decimal.Decimal       `json:"used_covered_cost"`
+	Status          string                `json:"status"`
+	Source          string                `json:"source"`
+	IssuerName      string                `json:"issuer_name"`
+	RecipientName   string                `json:"recipient_name"`
+	ExpiresAt       *time.Time            `json:"expires_at,omitempty"`
+	CreatedAt       time.Time             `json:"created_at"`
+	Events          []CardProvenanceEvent `json:"events"`
 }
 
 type GachaPoolEntry struct {
@@ -72,18 +78,20 @@ type GachaPoolInfo struct {
 }
 
 type GachaDrawResult struct {
-	CardID       int64     `json:"card_id"`
-	CardCode     string    `json:"card_code"`
-	SKUCode      string    `json:"sku_code"`
-	Title        string    `json:"title"`
-	DisplayLabel string    `json:"display_label"`
-	Theme        string    `json:"theme"`
-	TotalUnits   int64     `json:"total_units"`
-	Tier         string    `json:"tier"`
-	TierLabel    string    `json:"tier_label"`
-	CostCents    int64     `json:"cost_cents"`
-	PaidAfter    float64   `json:"paid_after"`
-	CreatedAt    time.Time `json:"created_at"`
+	CardID          int64            `json:"card_id"`
+	CardCode        string           `json:"card_code"`
+	SKUCode         string           `json:"sku_code"`
+	Title           string           `json:"title"`
+	DisplayLabel    string           `json:"display_label"`
+	Theme           string           `json:"theme"`
+	TotalUnits      int64            `json:"total_units"`
+	MaxCoveredCost  *decimal.Decimal `json:"max_covered_cost,omitempty"`
+	UsedCoveredCost decimal.Decimal  `json:"used_covered_cost"`
+	Tier            string           `json:"tier"`
+	TierLabel       string           `json:"tier_label"`
+	CostCents       int64            `json:"cost_cents"`
+	PaidAfter       float64          `json:"paid_after"`
+	CreatedAt       time.Time        `json:"created_at"`
 }
 
 var gachaMaterialThemes = []string{

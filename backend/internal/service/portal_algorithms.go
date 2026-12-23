@@ -5,6 +5,8 @@ import (
 	"math"
 	"sort"
 	"time"
+
+	"github.com/shopspring/decimal"
 )
 
 var (
@@ -57,25 +59,27 @@ type WalletLedgerEntry struct {
 }
 
 type MarketListing struct {
-	ID           int64      `json:"id"`
-	CardID       int64      `json:"card_id"`
-	SellerID     int64      `json:"seller_id"`
-	SellerName   string     `json:"seller_name,omitempty"`
-	SKUCode      string     `json:"sku_code"`
-	PriceCents   int64      `json:"price_cents"`
-	Status       string     `json:"status"`
-	BuyerID      *int64     `json:"buyer_id,omitempty"`
-	Version      int64      `json:"version"`
-	MatchedAt    *time.Time `json:"matched_at,omitempty"`
-	CreatedAt    time.Time  `json:"created_at"`
-	UpdatedAt    time.Time  `json:"updated_at"`
-	Title        string     `json:"title,omitempty"`
-	DisplayLabel string     `json:"display_label,omitempty"`
-	CardCode     string     `json:"card_code,omitempty"`
-	Theme        string     `json:"theme,omitempty"`
-	TotalUnits   int64      `json:"total_units,omitempty"`
-	UsedUnits    int64      `json:"used_units,omitempty"`
-	ExpiresAt    *time.Time `json:"expires_at,omitempty"`
+	ID              int64            `json:"id"`
+	CardID          int64            `json:"card_id"`
+	SellerID        int64            `json:"seller_id"`
+	SellerName      string           `json:"seller_name,omitempty"`
+	SKUCode         string           `json:"sku_code"`
+	PriceCents      int64            `json:"price_cents"`
+	Status          string           `json:"status"`
+	BuyerID         *int64           `json:"buyer_id,omitempty"`
+	Version         int64            `json:"version"`
+	MatchedAt       *time.Time       `json:"matched_at,omitempty"`
+	CreatedAt       time.Time        `json:"created_at"`
+	UpdatedAt       time.Time        `json:"updated_at"`
+	Title           string           `json:"title,omitempty"`
+	DisplayLabel    string           `json:"display_label,omitempty"`
+	CardCode        string           `json:"card_code,omitempty"`
+	Theme           string           `json:"theme,omitempty"`
+	TotalUnits      int64            `json:"total_units,omitempty"`
+	UsedUnits       int64            `json:"used_units,omitempty"`
+	MaxCoveredCost  *decimal.Decimal `json:"max_covered_cost,omitempty"`
+	UsedCoveredCost decimal.Decimal  `json:"used_covered_cost"`
+	ExpiresAt       *time.Time       `json:"expires_at,omitempty"`
 }
 
 type MarketBuyOrder struct {

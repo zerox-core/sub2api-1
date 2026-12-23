@@ -151,7 +151,8 @@ func ReserveModelTokenCard(ctx context.Context, key *APIKey, model, platform str
 	}
 	// Cap per-request pre-reservation at 0.1M eToken; settlement draws any
 	// additional actual usage from the card's remaining active balance.
-	units := ComputeTokenUnits(int64(req.BodyBytes), int64(output), 0, 0)
+	requestedUnits := ComputeTokenUnits(int64(req.BodyBytes), int64(output), 0, 0)
+	units := requestedUnits
 	if units > RewardCardMaxReserveUnits {
 		units = RewardCardMaxReserveUnits
 	}
@@ -161,7 +162,7 @@ func ReserveModelTokenCard(ctx context.Context, key *APIKey, model, platform str
 	}
 	result, err := a.repo.ReserveUnits(ctx, ModelTokenCardReserveParams{
 		UserID: key.User.ID, APIKeyID: key.ID, RequestID: id, EstimatedModel: model, Platform: platform,
-		Units: units, ExpiresAt: time.Now().Add(2 * time.Hour),
+		Units: units, CoveredCost: req.CoveredCost, CoveredCostKnown: req.CoveredCostKnown, ExpiresAt: time.Now().Add(2 * time.Hour),
 	})
 	if err != nil {
 		return nil, false, ErrBillingServiceUnavailable.WithCause(err)
@@ -173,7 +174,7 @@ func ReserveModelTokenCard(ctx context.Context, key *APIKey, model, platform str
 		return nil, false, nil
 	}
 	hold := &ModelTokenCardHold{RequestID: id, EstimatedModel: model, Platform: platform, Reservations: result.Reservations, repo: a.repo}
-	full := result.ReservedUnits >= units && req.MaxTokens > 0
+	full := result.ReservedUnits >= requestedUnits && result.CostFullyReserved && req.MaxTokens > 0
 	if required && !full {
 		hold.release()
 		return nil, false, ErrInsufficientBalance

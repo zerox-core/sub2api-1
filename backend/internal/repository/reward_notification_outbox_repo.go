@@ -185,10 +185,14 @@ func (r *modelTokenCardRepository) GrantWithNotifications(ctx context.Context, i
 		} else if card.Status == service.ModelTokenCardStatusSealed {
 			mode, content = "silent", "您收到一张奖励卡（未启用），可在卡包中手动启用或交易。"
 		}
+		maxCoveredCost := ""
+		if card.MaxCoveredCost != nil {
+			maxCoveredCost = card.MaxCoveredCost.String()
+		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO user_notifications
  (user_id,event_type,title,content,notify_mode,metadata,expires_at)
- VALUES ($1,$2::text,$3,$4,$5,jsonb_build_object('type',$2::text,'card_id',$6::bigint,'theme',$7::text,'action','claim'),$8)`,
-			card.UserID, service.NotificationEmailEventRewardCardGranted, card.Title, content, mode, card.ID, card.Theme, card.ExpiresAt)
+ VALUES ($1,$2::text,$3,$4,$5,jsonb_build_object('type',$2::text,'card_id',$6::bigint,'theme',$7::text,'action','claim','max_covered_cost',NULLIF($8,'')::numeric,'used_covered_cost',$9::numeric),$10)`,
+			card.UserID, service.NotificationEmailEventRewardCardGranted, card.Title, content, mode, card.ID, card.Theme, maxCoveredCost, card.UsedCoveredCost.String(), card.ExpiresAt)
 		if err != nil {
 			return nil, err
 		}

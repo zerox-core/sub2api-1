@@ -69,6 +69,28 @@
                 <span class="truncate">{{ selectedUser.email || selectedUser.username }}</span>
               </div>
             </div>
+            <div class="min-w-0 sm:col-span-2 rounded-lg border border-primary-200 bg-primary-50/60 p-3 dark:border-primary-900/60 dark:bg-primary-950/20">
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <label class="min-w-0">
+                  <span class="input-label">{{ t('rewardCards.admin.rechargeAmount') }}</span>
+                  <input v-model="form.rechargeRmb" class="input" type="text" inputmode="decimal" placeholder="50" />
+                </label>
+                <label class="min-w-0">
+                  <span class="input-label">{{ t('rewardCards.admin.maxCoveredCost') }}</span>
+                  <input v-model="form.maxCoveredCost" class="input" type="text" inputmode="decimal" :placeholder="t('rewardCards.admin.unlimited')" />
+                  <span class="input-hint block">{{ t('rewardCards.admin.maxCoveredCostHelp') }}</span>
+                </label>
+                <div class="flex flex-col justify-end gap-2">
+                  <p v-if="grantSuggestion" class="text-xs text-primary-700 dark:text-primary-300">
+                    {{ t('rewardCards.admin.suggestion', { tokens: formatCompactTokens(grantSuggestion.tokens), cost: formatCostAmount(grantSuggestion.maxCoveredCost), rate: grantSuggestion.tokensPerRmb.toLocaleString(), percent: grantSuggestion.maxCoveredPercent }) }}
+                  </p>
+                  <p v-else class="text-xs text-gray-500 dark:text-dark-400">{{ t('rewardCards.admin.suggestionEmpty') }}</p>
+                  <button v-if="grantSuggestion" type="button" class="btn btn-secondary btn-sm self-start" @click="applyGrantSuggestion">
+                    {{ t('rewardCards.admin.applySuggestion') }}
+                  </button>
+                </div>
+              </div>
+            </div>
             <label class="min-w-0">
               <span class="input-label">{{ t('rewardCards.admin.name') }}</span>
               <input
@@ -257,6 +279,18 @@
           </div>
           <div class="mt-1 text-xs text-gray-400 dark:text-dark-500">
             {{ filterExcludeBots ? '已隐藏种子号' : '含全站卡片' }}
+          </div>
+        </div>
+        <div class="card p-4">
+          <div class="text-xs text-gray-500 dark:text-dark-400">封顶卡成本上限</div>
+          <div class="mt-1.5 text-2xl font-semibold tabular-nums text-sky-600 dark:text-sky-400">
+            {{ formatCostAmount(summary?.total_max_covered_cost) }}
+          </div>
+          <div class="mt-1 text-xs text-gray-400 dark:text-dark-500">
+            封顶已抵扣 {{ formatCostAmount(summary?.capped_used_covered_cost ?? summary?.used_covered_cost) }}
+            <template v-if="(summary?.uncapped_cards ?? 0) > 0">
+              · 不限额 {{ summary?.uncapped_cards }} 张
+            </template>
           </div>
         </div>
         <div class="card p-4">
@@ -450,6 +484,11 @@
                         :style="{ width: cardUsedPercent(card) + '%' }"
                       />
                     </div>
+                    <div class="mt-1 text-[11px] text-sky-700 dark:text-sky-300">
+                      {{ formatCostAmount(card.used_covered_cost) }} /
+                      <span v-if="card.max_covered_cost != null">{{ formatCostAmount(card.max_covered_cost) }}</span>
+                      <span v-else>{{ t('rewardCards.costCap.unlimited') }}</span>
+                    </div>
                   </td>
                   <td>
                     <span class="badge" :class="statusStyleFor(cardStatus(card, now))">
@@ -511,6 +550,7 @@
                   <th class="text-right">已耗尽</th>
                   <th class="text-right">总发放 eToken</th>
                   <th class="text-right">真实已消耗</th>
+                  <th class="text-right">成本上限 / 已抵扣</th>
                   <th class="text-right">消耗率</th>
                   <th>操作</th>
                 </tr>
@@ -528,6 +568,11 @@
                   <td class="text-right tabular-nums text-gray-500">{{ row.exhausted_cards.toLocaleString() }}</td>
                   <td class="text-right tabular-nums">{{ formatCompactTokens(row.total_units / UNITS_PER_TOKEN) }}</td>
                   <td class="text-right tabular-nums text-emerald-600 dark:text-emerald-400">{{ formatCompactTokens(row.used_units / UNITS_PER_TOKEN) }}</td>
+                  <td class="text-right tabular-nums text-sky-700 dark:text-sky-300">
+                    <span v-if="row.max_covered_cost != null">{{ formatCostAmount(row.max_covered_cost) }}</span>
+                    <span v-else>{{ t('rewardCards.costCap.unlimited') }}</span>
+                    / {{ formatCostAmount(row.used_covered_cost) }}
+                  </td>
                   <td class="text-right tabular-nums">{{ calcRate(row.used_units, row.total_units) }}%</td>
                   <td>
                     <button type="button" class="btn btn-secondary btn-sm" @click="filterBySKU(row.sku_code)">查看卡片</button>
@@ -674,7 +719,7 @@
                           −{{ (entry.units_deducted / UNITS_PER_TOKEN).toLocaleString() }} eToken
                         </div>
                         <div class="text-xs text-gray-500 dark:text-dark-400">
-                          抵扣 ${{ formatUsd(entry.covered_cost) }}
+                          抵扣 {{ formatLedgerCostAmount(entry.covered_cost) }}
                         </div>
                       </div>
                     </div>
@@ -968,6 +1013,12 @@ import { useAppStore } from '@/stores/app'
 import { cardBalance, cardStatus, cardStatusLabelKey, cardStatusLabels, UNITS_PER_TOKEN, useCardClock } from '@/stores/rewardCards'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { formatDateTime } from '@/utils/format'
+import {
+  calculateRewardGrantSuggestion,
+  formatCostAmount,
+  formatLedgerCostAmount,
+  validateMaxCoveredCostInput
+} from '@/utils/rewardCard'
 
 const { t } = useI18n()
 const app = useAppStore()
@@ -1006,6 +1057,8 @@ const form = reactive({
   platforms: '',
   priority: 0,
   tokens: '' as number | '',
+  rechargeRmb: '',
+  maxCoveredCost: '',
   expiry: '',
   theme: 'obsidian-gold' as RewardCardTheme,
   initialStatus: 'pending_claim' as 'pending_claim' | 'active',
@@ -1015,6 +1068,13 @@ const form = reactive({
 const grantError = ref('')
 const submitting = ref(false)
 const selectedUser = ref<RewardCardPickerUser | null>(null)
+const grantSuggestion = computed(() => calculateRewardGrantSuggestion(form.rechargeRmb))
+
+function applyGrantSuggestion() {
+  if (!grantSuggestion.value) return
+  form.tokens = grantSuggestion.value.tokens
+  form.maxCoveredCost = grantSuggestion.value.maxCoveredCost
+}
 
 function splitList(value: string) {
   return [...new Set(value.split(/[,，\n]/).map(s => s.trim()).filter(Boolean))]
@@ -1059,6 +1119,8 @@ const grantStatusHint = computed(() => {
   return '发放后立即进入 API 抵扣池'
 })
 
+const maxCoveredCostCheck = computed(() => validateMaxCoveredCostInput(form.maxCoveredCost))
+
 const preview = computed<ModelTokenCard>(() => ({
   id: 0,
   user_id: form.user || 0,
@@ -1070,6 +1132,9 @@ const preview = computed<ModelTokenCard>(() => ({
   total_units: (form.tokens || 0) * UNITS_PER_TOKEN,
   used_units: 0,
   reserved_units: 0,
+  max_covered_cost: maxCoveredCostCheck.value.valid ? maxCoveredCostCheck.value.normalized : null,
+  used_covered_cost: 0,
+  reserved_covered_cost: 0,
   priority: form.priority,
   status: form.initialStatus,
   expires_at: form.expiry || null
@@ -1087,6 +1152,10 @@ async function grant() {
     grantError.value = t('rewardCards.admin.patternError')
     return
   }
+  if (!maxCoveredCostCheck.value.valid) {
+    grantError.value = t('rewardCards.admin.costCapError')
+    return
+  }
   const expiry = form.expiry ? new Date(form.expiry) : null
   if (expiry && !(expiry.getTime() > Date.now())) {
     grantError.value = t('rewardCards.admin.expiryError')
@@ -1102,6 +1171,7 @@ async function grant() {
       model_patterns: patterns,
       platforms: splitList(form.platforms),
       total_tokens: Number(form.tokens),
+      max_covered_cost: maxCoveredCostCheck.value.normalized,
       priority: Number(form.priority),
       require_claim: form.initialStatus === 'pending_claim',
       initial_status: form.initialStatus,
@@ -1111,6 +1181,9 @@ async function grant() {
     })
     app.showSuccess(t('rewardCards.admin.granted', { user: card.user_id, id: card.id }))
     form.user = ''
+    form.tokens = ''
+    form.rechargeRmb = ''
+    form.maxCoveredCost = ''
     selectedUser.value = null
     showGrantForm.value = false
     refreshAll()

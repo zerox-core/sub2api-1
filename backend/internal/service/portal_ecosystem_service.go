@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/shopspring/decimal"
 )
 
 // PortalEcosystemRepository defines atomic persistence for Wallet, Market,
@@ -174,12 +176,14 @@ func (s *PortalEcosystemService) GetCandlesWithIndicators(ctx context.Context, s
 }
 
 type MarketSKU struct {
-	Code          string  `json:"sku_code"`
-	Title         string  `json:"title"`
-	DisplayLabel  string  `json:"display_label"`
-	Theme         string  `json:"theme,omitempty"`
-	TotalUnits    int64   `json:"total_units"`
-	SealedCardIDs []int64 `json:"sealed_card_ids"`
+	Code            string           `json:"sku_code"`
+	Title           string           `json:"title"`
+	DisplayLabel    string           `json:"display_label"`
+	Theme           string           `json:"theme,omitempty"`
+	TotalUnits      int64            `json:"total_units"`
+	MaxCoveredCost  *decimal.Decimal `json:"max_covered_cost,omitempty"`
+	UsedCoveredCost decimal.Decimal  `json:"used_covered_cost"`
+	SealedCardIDs   []int64          `json:"sealed_card_ids"`
 }
 
 func (s *PortalEcosystemService) ListMarketSKUs(ctx context.Context, userID int64) ([]MarketSKU, error) {

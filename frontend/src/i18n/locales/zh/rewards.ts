@@ -20,14 +20,20 @@ export default {
     balanceAfter: '抵扣后剩余 {tokens} eToken',
     etoken: {
       unit: 'eToken',
-      unitLabel: '等效额度（eToken）',
-      tooltip: '缓存命中率越高越耐用，等效于数倍常规 Token',
-      title: '什么是 eToken（等效额度）？',
-      summary: '真实消费场景下，Prompt 缓存命中率越高越耐用，等效于数倍常规 Token。',
+      unitLabel: 'eToken 额度',
+      tooltip: 'eToken 额度与抵扣成本上限，任一用尽后停止抵扣。',
+      title: '什么是 eToken 额度与抵扣成本上限？',
+      summary: '抵扣会同时受 eToken 额度与抵扣成本上限约束，任一用尽后停止抵扣。',
       standardRate: '支持主流模型自动抵扣',
       cacheReadRate: '智能缓存省流加成',
-      benchmark: '缓存越高越耐用 · 等效数倍 Token',
-      shortHint: '缓存越高越耐用，等效于数倍 Token'
+      benchmark: 'eToken 额度 · 抵扣成本上限',
+      shortHint: 'eToken 额度或抵扣成本上限任一用尽后停止抵扣'
+    },
+    costCap: {
+      used: '已抵扣 {amount}',
+      covered: '本次抵扣 {amount}',
+      remaining: '剩余上限 {amount}',
+      unlimited: '不限上限'
     },
     status: {
       sealed: '未启用',
@@ -146,6 +152,7 @@ export default {
       placeholder: '指定模型',
       nameRequired: '请填写卡片名称',
       patternError: '请输入有效的模型名称，通配符只能出现在两端',
+      costCapError: '请输入大于 0 且最多 8 位小数的 USD 成本上限，或留空表示不限上限',
       expiryError: '到期时间必须晚于当前时间',
       granted: '已向用户 {user} 发放奖励卡 #{id}',
       grantError: '奖励卡发放失败',
@@ -185,7 +192,14 @@ export default {
       selectedModelsCount: '已选择 {count} 项',
       confirmSelection: '确认选择',
       cancel: '取消',
-      tokenPresets: '快捷额度'
+      tokenPresets: '快捷额度',
+      rechargeAmount: '充值金额（RMB）',
+      maxCoveredCost: '抵扣成本上限（USD，可选）',
+      maxCoveredCostHelp: '留空表示不限上限。1 RMB = 1 余额单位。',
+      unlimited: '不限上限',
+      suggestion: '建议值：{tokens} eToken，成本上限 {cost}（{rate}/RMB，{percent}%）',
+      suggestionEmpty: '输入正数 RMB 金额后显示分档建议。',
+      applySuggestion: '填入建议值'
     }
   },
   userNotifications: {

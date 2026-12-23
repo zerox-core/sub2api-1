@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useAppStore, useAuthStore } from '@/stores'
 import * as api from '@/api/portalEcosystem'
 import type { ModelTokenCard, RewardCardTheme } from '@/api/rewardCards'
+import type { DecimalJson, NullableDecimalJson } from '@/utils/rewardCard'
 import { cents, money, series as demoSeries, marketTape, usePreviewStore } from '@/mock/store'
 
 export const marketKey: InjectionKey<ReturnType<typeof usePortalMarket>> = Symbol('market')
@@ -45,6 +46,8 @@ export function buildMarketHoloCard(input: {
   cardCode?: string
   totalUnits: number
   usedUnits?: number
+  maxCoveredCost?: NullableDecimalJson
+  usedCoveredCost?: DecimalJson
   expiresAt?: string | null
   createdAt?: string
 }): ModelTokenCard {
@@ -65,6 +68,8 @@ export function buildMarketHoloCard(input: {
     total_units: total,
     used_units: used,
     reserved_units: 0,
+    max_covered_cost: input.maxCoveredCost ?? null,
+    used_covered_cost: input.usedCoveredCost ?? 0,
     expires_at: input.expiresAt ?? null,
     created_at: input.createdAt || new Date().toISOString(),
   }
@@ -90,6 +95,8 @@ export function usePortalMarket() {
   const series = computed(() => preview ? demoSeries.map((s, idx) => ({
     ...s,
     theme: resolveCardTheme(undefined, idx),
+    maxCoveredCost: null as NullableDecimalJson,
+    usedCoveredCost: 0 as DecimalJson,
   })) : inventory.value.map((s, idx) => ({
     code: s.sku_code,
     name: s.title || s.display_label || s.sku_code,
@@ -97,6 +104,8 @@ export function usePortalMarket() {
     theme: resolveCardTheme(s.theme, idx),
     units: s.total_units,
     floor: 0,
+    maxCoveredCost: s.max_covered_cost ?? null,
+    usedCoveredCost: s.used_covered_cost ?? 0,
   })))
   const sku = computed(() => {
     const key = String(route.params.sku ?? route.query.sku ?? '')
@@ -124,6 +133,8 @@ export function usePortalMarket() {
     theme: series.value[sku.value]?.theme ?? 'obsidian-gold',
     totalUnits: series.value[sku.value]?.units ?? 0,
     usedUnits: 0,
+     maxCoveredCost: null,
+     usedCoveredCost: 0,
     expiresAt: null as string | null,
     createdAt: new Date(preview.now).toISOString(),
   })) : (book.value?.asks ?? []).map(l => ({
@@ -140,6 +151,8 @@ export function usePortalMarket() {
     theme: resolveCardTheme(l.theme || series.value[sku.value]?.theme, sku.value),
     totalUnits: l.total_units || series.value[sku.value]?.units || 0,
     usedUnits: l.used_units || 0,
+     maxCoveredCost: l.max_covered_cost,
+     usedCoveredCost: l.used_covered_cost,
     expiresAt: l.expires_at ?? null,
     createdAt: l.created_at,
   })))

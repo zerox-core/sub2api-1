@@ -64,8 +64,8 @@ func rewardRequest(t *testing.T, router *gin.Engine, method, path, body string, 
 
 func rewardCardRows(status string) *sqlmock.Rows {
 	now := time.Now()
-	return sqlmock.NewRows(strings.Fields("id user_id title display_label card_code theme source op model_patterns platforms total_units used_units reserved_units priority status version starts_at expires_at claimed_at revoked_at created_by created_at updated_at")).
-		AddRow(42, 7, "Gift", "OpenAI", "RC-2612-K8M4P2", "cyber-cyan", "admin_grant", "", `["gpt-*"]`, `["openai"]`, 1230, 0, 0, 2, status, 1, nil, nil, nil, nil, 99, now, now)
+	return sqlmock.NewRows(strings.Fields("id user_id title display_label card_code theme source op model_patterns platforms total_units used_units reserved_units priority max_covered_cost used_covered_cost reserved_covered_cost unit_multiplier status version starts_at expires_at claimed_at revoked_at created_by created_at updated_at")).
+		AddRow(42, 7, "Gift", "OpenAI", "RC-2612-K8M4P2", "cyber-cyan", "admin_grant", "", `["gpt-*"]`, `["openai"]`, 1230, 0, 0, 2, nil, 0, 0, "1.0000", status, 1, nil, nil, nil, nil, 99, now, now)
 }
 
 const rewardGrantJSON = `{"user_id":7,"title":"Gift","display_label":"OpenAI","theme":"cyber-cyan","model_patterns":["gpt-*"],"platforms":["openai"],"total_tokens":123,"priority":2,"require_claim":true,"expires_at":null,"notify_in_app":true,"email_policy":"both"}`
@@ -89,10 +89,10 @@ func TestRewardCardGrantTransaction(t *testing.T) {
 			mock.ExpectQuery("SELECT email,.*FROM users .*FOR SHARE").WithArgs(7).
 				WillReturnRows(sqlmock.NewRows([]string{"email", "emails"}).AddRow("owner@example.com", `[{"email":"extra@example.com","verified":true}]`))
 			mock.ExpectQuery("INSERT INTO user_model_token_cards").
-				WithArgs(7, "Gift", "OpenAI", sqlmock.AnyArg(), "cyber-cyan", "admin_grant", "", sqlmock.AnyArg(), sqlmock.AnyArg(), 1230, 2, tc.status, 1, nil, nil, 99).
+				WithArgs(7, "Gift", "OpenAI", sqlmock.AnyArg(), "cyber-cyan", "admin_grant", "", sqlmock.AnyArg(), sqlmock.AnyArg(), 1230, nil, 2, tc.status, 1, nil, nil, 99).
 				WillReturnRows(rewardCardRows(tc.status))
 			mock.ExpectExec("INSERT INTO user_notifications .*jsonb_build_object.*'action','claim'").
-				WithArgs(7, "reward_card.granted", "Gift", sqlmock.AnyArg(), tc.mode, 42, "cyber-cyan", nil).
+				WithArgs(7, "reward_card.granted", "Gift", sqlmock.AnyArg(), tc.mode, 42, "cyber-cyan", sqlmock.AnyArg(), sqlmock.AnyArg(), nil).
 				WillReturnResult(sqlmock.NewResult(1, 1))
 			if tc.policy != "none" {
 				insert := mock.ExpectExec("INSERT INTO reward_notification_outbox .*ON CONFLICT .*DO NOTHING").
@@ -118,8 +118,8 @@ func TestRewardCardGrantTransaction(t *testing.T) {
 
 func adminRewardCardRows(status string) *sqlmock.Rows {
 	now := time.Now()
-	return sqlmock.NewRows(strings.Fields("id user_id title display_label card_code theme source op model_patterns platforms total_units used_units reserved_units priority status version starts_at expires_at claimed_at revoked_at created_by created_at updated_at sku_code username user_email user_notes is_seed_bot ledger_count")).
-		AddRow(42, 7, "Gift", "OpenAI", "RC-2612-K8M4P2", "cyber-cyan", "admin_grant", "", `["gpt-*"]`, `["openai"]`, 1230, 0, 0, 2, status, 1, nil, nil, nil, nil, 99, now, now, "", "alice", "alice@example.com", "", false, 0)
+	return sqlmock.NewRows(strings.Fields("id user_id title display_label card_code theme source op model_patterns platforms total_units used_units reserved_units priority max_covered_cost used_covered_cost reserved_covered_cost status version starts_at expires_at claimed_at revoked_at created_by created_at updated_at sku_code username user_email user_notes is_seed_bot ledger_count")).
+		AddRow(42, 7, "Gift", "OpenAI", "RC-2612-K8M4P2", "cyber-cyan", "admin_grant", "", `["gpt-*"]`, `["openai"]`, 1230, 0, 0, 2, nil, 0, 0, status, 1, nil, nil, nil, nil, 99, now, now, "", "alice", "alice@example.com", "", false, 0)
 }
 
 func TestRewardCardHTTPContracts(t *testing.T) {
@@ -172,6 +172,7 @@ func TestRewardCardRejectsInvalidRequests(t *testing.T) {
 		strings.Replace(rewardGrantJSON, "123", "922337203685477581", 1),
 		strings.Replace(rewardGrantJSON, "both", "admin", 1),
 		strings.Replace(rewardGrantJSON, "null", `"2000-01-01T00:00:00Z"`, 1),
+		strings.Replace(rewardGrantJSON, `"total_tokens":123`, `"total_tokens":123,"max_covered_cost":"1000000000000"`, 1),
 	} {
 		rewardRequest(t, router, "POST", "/admin/reward-cards", payload, 400)
 	}

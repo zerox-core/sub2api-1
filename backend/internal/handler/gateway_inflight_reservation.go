@@ -5,6 +5,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
+	"github.com/shopspring/decimal"
 	"github.com/tidwall/gjson"
 )
 
@@ -88,7 +89,17 @@ func reserveRewardAttempt(c *gin.Context, account *service.Account, key *service
 	if platform == "" {
 		platform = account.Platform
 	}
-	hold, covered, err := service.ReserveModelTokenCard(ctx, key, model, platform, a.req)
+	estReq := a.req
+	if model != "" {
+		estReq.Model = model
+	}
+	if a.estimator != nil {
+		if estCost, priced := a.estimator.EstimateInflightReservation(ctx, key, estReq); priced && estCost >= 0 {
+			estReq.CoveredCost = decimal.NewFromFloat(estCost).Round(service.UsageBillingMonetaryScale)
+			estReq.CoveredCostKnown = true
+		}
+	}
+	hold, covered, err := service.ReserveModelTokenCard(ctx, key, model, platform, estReq)
 	if err != nil {
 		return err
 	}

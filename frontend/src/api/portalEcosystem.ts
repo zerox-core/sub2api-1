@@ -1,5 +1,6 @@
 import { apiClient } from './client'
 import { list as listRewardCards, claim as claimRewardCard, ledgers as rewardCardLedgers } from './rewardCards'
+import type { DecimalJson, NullableDecimalJson } from '@/utils/rewardCard'
 
 export { listRewardCards, claimRewardCard, rewardCardLedgers }
 
@@ -38,6 +39,8 @@ export interface MarketSKU {
   display_label: string
   theme?: string
   total_units: number
+  max_covered_cost?: NullableDecimalJson
+  used_covered_cost?: DecimalJson
   sealed_card_ids: number[]
 }
 
@@ -60,6 +63,8 @@ export interface MarketListing {
   theme?: string
   total_units?: number
   used_units?: number
+  max_covered_cost?: NullableDecimalJson
+  used_covered_cost?: DecimalJson
   expires_at?: string | null
 }
 
@@ -269,6 +274,8 @@ export interface MarketBroadcast {
   display_label: string
   theme: string
   total_units: number
+  max_covered_cost?: NullableDecimalJson
+  used_covered_cost?: DecimalJson
   actor_name: string
   recipient_name: string
   created_at: string
@@ -291,6 +298,8 @@ export interface CardProvenance {
   display_label: string
   theme: string
   total_units: number
+  max_covered_cost?: NullableDecimalJson
+  used_covered_cost?: DecimalJson
   status: string
   source: string
   issuer_name: string
@@ -325,6 +334,8 @@ export interface GachaDrawResult {
   display_label: string
   theme: string
   total_units: number
+  max_covered_cost?: NullableDecimalJson
+  used_covered_cost?: DecimalJson
   tier: string
   tier_label: string
   cost_cents: number

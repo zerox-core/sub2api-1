@@ -12,6 +12,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 )
 
 // InflightBalanceReservationCache 余额在途预留的缓存能力（可选）。
@@ -313,6 +314,9 @@ type InflightEstimateRequest struct {
 	Kind      InflightEstimateKind
 	// Units 按次/按张数量（<=0 视为 1）。
 	Units int
+	// CoveredCost is the monetary estimate reserved alongside units when known.
+	CoveredCost      decimal.Decimal
+	CoveredCostKnown bool
 	// SearchCalls 叠加的搜索次数（按分组 search_price_per_1k 计）。
 	SearchCalls int
 	// 视频：分辨率与时长（秒）。

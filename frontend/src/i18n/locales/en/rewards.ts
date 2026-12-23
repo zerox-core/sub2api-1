@@ -20,14 +20,20 @@ export default {
     balanceAfter: '{tokens} eToken left after use',
     etoken: {
       unit: 'eToken',
-      unitLabel: 'Equivalent Quota (eToken)',
-      tooltip: 'Higher cache hit rate means longer mileage — equivalent to multiples of raw tokens.',
-      title: 'What is eToken (Equivalent Quota)?',
-      summary: 'In real usage, higher prompt cache hit rates stretch your quota to multiples of raw tokens.',
+      unitLabel: 'eToken allowance',
+      tooltip: 'eToken allowance and covered-cost cap. Either limit stops reward deductions.',
+      title: 'What are eToken and the covered-cost cap?',
+      summary: 'Reward deductions stop when either the eToken allowance or covered-cost cap is used up.',
       standardRate: 'Auto-deducted for eligible models',
       cacheReadRate: 'Smart cache efficiency boost',
-      benchmark: 'Higher cache hit · Multiples of raw tokens',
-      shortHint: 'Higher cache hit = longer mileage, multiples of raw tokens'
+      benchmark: 'eToken allowance · Covered-cost cap',
+      shortHint: 'Either the eToken allowance or covered-cost cap can stop deductions'
+    },
+    costCap: {
+      used: 'Covered {amount}',
+      covered: 'Covered {amount}',
+      remaining: '{amount} cap left',
+      unlimited: 'Unlimited'
     },
     status: {
       sealed: 'Unactivated',
@@ -146,6 +152,7 @@ export default {
       placeholder: 'Selected models',
       nameRequired: 'Enter a card name.',
       patternError: 'Enter valid model names with wildcards only at the ends.',
+      costCapError: 'Enter a positive USD cost cap (up to 8 decimal places), or leave blank for unlimited.',
       expiryError: 'Expiry must be in the future.',
       granted: 'Granted card #{id} to user {user}.',
       grantError: 'Could not grant this card.',
@@ -185,7 +192,14 @@ export default {
       selectedModelsCount: '{count} selected',
       confirmSelection: 'Apply selection',
       cancel: 'Cancel',
-      tokenPresets: 'Quick presets'
+      tokenPresets: 'Quick presets',
+      rechargeAmount: 'Recharge amount (RMB)',
+      maxCoveredCost: 'Max covered cost (USD, optional)',
+      maxCoveredCostHelp: 'Blank means unlimited. 1 RMB equals 1 balance unit.',
+      unlimited: 'Unlimited',
+      suggestion: 'Suggestion: {tokens} eToken, {cost} cap ({rate}/RMB, {percent}%)',
+      suggestionEmpty: 'Enter a positive RMB amount to see a tier suggestion.',
+      applySuggestion: 'Apply suggestion'
     }
   },
   userNotifications: {

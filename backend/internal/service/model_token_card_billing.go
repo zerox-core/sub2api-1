@@ -106,14 +106,20 @@ func (c *UsageBillingCommand) RewardUnits() int64 {
 // Allocate in input/output/cache-write/cache-read order. Round cumulative
 // amounts, then difference them so a multi-card split never loses a cent.
 func (c *UsageBillingCommand) RewardCost(units int64) float64 {
+	return c.RewardCostDecimal(units).InexactFloat64()
+}
+
+// RewardCostDecimal is the exact cumulative F(u) curve used by admission and
+// settlement. The float64 method remains for legacy callers and JSON DTOs.
+func (c *UsageBillingCommand) RewardCostDecimal(units int64) decimal.Decimal {
 	total := c.RewardUnits()
 	if total <= 0 || units <= 0 {
-		return 0
+		return decimal.Zero
 	}
 	p := c.RewardPrices
 	eligible := decimal.NewFromFloat(c.GrossActualCost).Sub(decimal.NewFromFloat(p.ExcludedCost))
 	if units >= total {
-		return eligible.Round(UsageBillingMonetaryScale).InexactFloat64()
+		return eligible.Round(UsageBillingMonetaryScale)
 	}
 	priced, covered := decimal.Zero, decimal.Zero
 	left := units
@@ -139,7 +145,7 @@ func (c *UsageBillingCommand) RewardCost(units int64) float64 {
 		covered = decimal.NewFromInt(units)
 		priced = decimal.NewFromInt(total)
 	}
-	return eligible.Mul(covered).DivRound(priced, UsageBillingMonetaryScale).InexactFloat64()
+	return eligible.Mul(covered).DivRound(priced, UsageBillingMonetaryScale)
 }
 
 func (log *UsageLog) SetRewardSettlement(result *UsageBillingApplyResult) {

@@ -60,6 +60,16 @@
             >
               <div class="fill h-full rounded-full" :class="{ low }" :style="{ width: balance.percent + '%' }" />
             </div>
+            <div class="mt-[1.5cqw] flex flex-wrap items-center gap-1 text-[length:2.55cqw] text-white/75">
+              <span>{{ t('rewardCards.costCap.used', { amount: formatCostAmount(costCap.used) }) }}</span>
+              <template v-if="costCap.unlimited">
+                <span>/ {{ t('rewardCards.costCap.unlimited') }}</span>
+              </template>
+              <template v-else>
+                <span>/ {{ formatCostAmount(costCap.max) }}</span>
+                <span>({{ t('rewardCards.costCap.remaining', { amount: formatCostAmount(costCap.remaining) }) }})</span>
+              </template>
+            </div>
           </div>
           <footer class="flex items-center justify-between gap-2 text-white/85">
             <span class="flex items-center gap-1" :title="formatDateTime(card.expires_at)">
@@ -83,12 +93,13 @@ import { useI18n } from 'vue-i18n'
 import { computed, ref } from 'vue'
 import { useMouseInElement, usePreferredReducedMotion } from '@vueuse/core'
 import type { ModelTokenCard } from '@/api/rewardCards'
-import { cardBalance, cardStatus, cardStatusLabelKey, useCardClock } from '@/stores/rewardCards'
+import { cardBalance, cardCostCap, cardStatus, cardStatusLabelKey, useCardClock } from '@/stores/rewardCards'
 import ModelIcon from '@/components/common/ModelIcon.vue'
 import Icon from '@/components/icons/Icon.vue'
 import ETokenGuide from './ETokenGuide.vue'
 import { formatDateTime } from '@/utils/format'
 import { deriveCardPattern } from './cardPatterns'
+import { formatCostAmount } from '@/utils/rewardCard'
 
 const { t } = useI18n()
 const props = defineProps<{ card: ModelTokenCard; compact?: boolean }>()
@@ -110,6 +121,7 @@ const cardSerial = computed(() => {
   return props.card.id ? `RC-${ym}-${String(props.card.id).padStart(6, '0')}` : `RC-${ym}-XXXXXX`
 })
 const balance = computed(() => cardBalance(props.card))
+const costCap = computed(() => cardCostCap(props.card))
 const numberSize = computed(() => {
   const digits = balance.value.total.toLocaleString().length
   return digits > 15 ? '4.1cqw' : digits > 10 ? '6cqw' : '8.6cqw'

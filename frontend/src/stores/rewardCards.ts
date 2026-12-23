@@ -4,6 +4,7 @@ import { defineStore } from 'pinia'
 import { createSharedComposable, useTimestamp } from '@vueuse/core'
 import rewardCardsAPI, { type ModelTokenCard, type RewardCardStatus } from '@/api/rewardCards'
 import { extractApiErrorMessage } from '@/utils/apiError'
+import { formatDualBound, type DualBoundDisplay } from '@/utils/rewardCard'
 
 export const cardStatusLabels: Record<RewardCardStatus, string> = {
   sealed: 'rewardCards.status.sealed',
@@ -40,6 +41,10 @@ export function cardBalance(card: ModelTokenCard) {
     remaining: remaining / UNITS_PER_TOKEN,
     percent: units > 0 ? remaining * 100 / units : 0
   }
+}
+
+export function cardCostCap(card: ModelTokenCard): DualBoundDisplay {
+  return formatDualBound(card.used_covered_cost, card.max_covered_cost, card.reserved_covered_cost)
 }
 
 export const useRewardCardsStore = defineStore('rewardCards', () => {

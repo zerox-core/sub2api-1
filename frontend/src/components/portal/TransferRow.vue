@@ -139,6 +139,8 @@ function toModelTokenCard(card: Card): ModelTokenCard {
     total_units: total,
     used_units: 0,
     reserved_units: 0,
+    max_covered_cost: card.max_covered_cost ?? null,
+    used_covered_cost: card.used_covered_cost ?? 0,
     expires_at: null,
     created_at: new Date().toISOString(),
   }

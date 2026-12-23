@@ -3,6 +3,7 @@
 package service_test
 
 import (
+	"encoding/json"
 	"errors"
 	"math"
 	"regexp"
@@ -13,6 +14,7 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Wei-Shaw/sub2api/internal/repository"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
 )
 
@@ -84,14 +86,14 @@ func modelTokenCardService(t *testing.T) (*service.ModelTokenCardService, sqlmoc
 
 func modelTokenCardRows() *sqlmock.Rows {
 	return sqlmock.NewRows(strings.Fields(`id user_id title display_label card_code theme source grant_operation_id model_patterns platforms
-		total_units used_units reserved_units priority status weight_policy_version starts_at expires_at
+		total_units used_units reserved_units priority max_covered_cost used_covered_cost reserved_covered_cost unit_multiplier status weight_policy_version starts_at expires_at
 		claimed_at revoked_at created_by created_at updated_at`))
 }
 
 func addModelTokenCard(rows *sqlmock.Rows, id, reserved int64) *sqlmock.Rows {
 	now := time.Now()
 	return rows.AddRow(id, 42, "Reward", "", "RC-2612-000007", "obsidian-gold", "admin_grant", "op", `["gpt-*"]`, `[]`,
-		100, 0, reserved, 0, "active", 1, now, nil, now, nil, nil, now, now)
+		100, 0, reserved, 0, nil, 0, 0, "1.0000", "active", 1, now, nil, now, nil, nil, now, now)
 }
 
 func TestModelTokenCardCodeUTCAndAlphabet(t *testing.T) {
@@ -134,6 +136,29 @@ func TestModelTokenCardServiceValidation(t *testing.T) {
 	require.ErrorIs(t, err, service.ErrModelTokenCardInvalidReservation)
 }
 
+func TestModelTokenCardCostCapValidation(t *testing.T) {
+	s, _ := modelTokenCardService(t)
+	base := &service.ModelTokenCard{UserID: 42, TotalUnits: 100, ModelPatterns: []string{"gpt-*"}}
+	zero := decimal.Zero
+	negative := decimal.NewFromInt(-1)
+	tooPrecise := decimal.RequireFromString("1.123456789")
+	tooLarge := decimal.RequireFromString("1000000000000")
+	for _, cap := range []*decimal.Decimal{&zero, &negative, &tooPrecise, &tooLarge} {
+		card := *base
+		card.MaxCoveredCost = cap
+		_, err := s.CreateCard(t.Context(), &card)
+		require.ErrorIs(t, err, service.ErrModelTokenCardInvalid)
+	}
+	valid := decimal.RequireFromString("1.12345678")
+	card := *base
+	card.MaxCoveredCost = &valid
+	// The repository is not reached by validation. A valid cap therefore gets
+	// as far as the sqlmock expectation instead of returning a domain error.
+	_, err := s.CreateCard(t.Context(), &card)
+	require.Error(t, err)
+	require.NotErrorIs(t, err, service.ErrModelTokenCardInvalid)
+}
+
 func TestModelTokenCardGrantReplay(t *testing.T) {
 	s, mock := modelTokenCardService(t)
 	card := &service.ModelTokenCard{UserID: 42, Title: "Reward", GrantOperationID: "op", TotalUnits: 100, ModelPatterns: []string{"gpt-*"}}
@@ -141,7 +166,7 @@ func TestModelTokenCardGrantReplay(t *testing.T) {
 		card.UserID = userID
 		mock.ExpectQuery(regexp.QuoteMeta("ON CONFLICT (grant_operation_id) WHERE grant_operation_id IS NOT NULL DO NOTHING")).
 			WithArgs(userID, "Reward", "", sqlmock.AnyArg(), "obsidian-gold", "admin_grant", "op", sqlmock.AnyArg(), sqlmock.AnyArg(),
-				100, 0, "active", 1, nil, nil, nil).WillReturnRows(modelTokenCardRows())
+				100, nil, 0, "active", 1, nil, nil, nil).WillReturnRows(modelTokenCardRows())
 		mock.ExpectQuery("WHERE grant_operation_id = ").WithArgs("op").WillReturnRows(addModelTokenCard(modelTokenCardRows(), 7, 0))
 		got, err := s.CreateCard(t.Context(), card)
 		if userID == 42 {
@@ -152,6 +177,16 @@ func TestModelTokenCardGrantReplay(t *testing.T) {
 			require.Nil(t, got)
 		}
 	}
+	// Replaying the same grant_operation_id with a different max_covered_cost must conflict.
+	capVal := decimal.RequireFromString("5")
+	conflictCard := &service.ModelTokenCard{UserID: 42, Title: "Reward", GrantOperationID: "op", TotalUnits: 100, MaxCoveredCost: &capVal, ModelPatterns: []string{"gpt-*"}}
+	mock.ExpectQuery(regexp.QuoteMeta("ON CONFLICT (grant_operation_id) WHERE grant_operation_id IS NOT NULL DO NOTHING")).
+		WithArgs(42, "Reward", "", sqlmock.AnyArg(), "obsidian-gold", "admin_grant", "op", sqlmock.AnyArg(), sqlmock.AnyArg(),
+			100, &capVal, 0, "active", 1, nil, nil, nil).WillReturnRows(modelTokenCardRows())
+	mock.ExpectQuery("WHERE grant_operation_id = ").WithArgs("op").WillReturnRows(addModelTokenCard(modelTokenCardRows(), 7, 0))
+	got, err := s.CreateCard(t.Context(), conflictCard)
+	require.ErrorIs(t, err, service.ErrModelTokenCardGrantConflict)
+	require.Nil(t, got)
 }
 
 func TestModelTokenCardClaim(t *testing.T) {
@@ -159,7 +194,7 @@ func TestModelTokenCardClaim(t *testing.T) {
 	const claim = `UPDATE user_model_token_cards SET status = 'sealed'.*WHERE id = \$1 AND user_id = \$2 AND status = 'pending_claim'.*expires_at > NOW\(\).*RETURNING`
 	now := time.Now()
 	sealedRow := modelTokenCardRows().AddRow(7, 42, "Reward", "", "RC-2612-000007", "obsidian-gold", "admin_grant", "op", `["gpt-*"]`, `[]`,
-		100, 0, 0, 0, "sealed", 1, now, nil, now, nil, nil, now, now)
+		100, 0, 0, 0, nil, 0, 0, "1.0000", "sealed", 1, now, nil, now, nil, nil, now, now)
 	mock.ExpectQuery(claim).WithArgs(7, 42).WillReturnRows(sealedRow)
 	card, err := s.ClaimCard(t.Context(), 7, 42)
 	require.NoError(t, err)
@@ -232,4 +267,125 @@ func TestModelTokenCardReserveUnits(t *testing.T) {
 			require.NotEqual(t, got.Reservations[0].ReservationID, got.Reservations[1].ReservationID)
 		})
 	}
+}
+
+func addModelTokenCardWithCostCap(rows *sqlmock.Rows, id, reserved int64, maxCap any, usedCost, reservedCost string, status string, revokedAt any) *sqlmock.Rows {
+	now := time.Now()
+	return rows.AddRow(id, 42, "Reward", "", "RC-2612-000007", "obsidian-gold", "admin_grant", "op", `["gpt-*"]`, `[]`,
+		100, 0, reserved, 0, maxCap, usedCost, reservedCost, "1.0000", status, 1, now, nil, now, revokedAt, nil, now, now)
+}
+
+func TestModelTokenCardReserveUnitsDualBound(t *testing.T) {
+	t.Run("finite_cap_unknown_cost_not_fully_reserved", func(t *testing.T) {
+		s, mock := modelTokenCardService(t)
+		p := service.ModelTokenCardReserveParams{
+			UserID: 42, APIKeyID: 5, RequestID: "req-unknown",
+			EstimatedModel: "gpt-6.3", Units: 30,
+			CoveredCost: decimal.Zero, CoveredCostKnown: false,
+			ExpiresAt: time.Now().Add(time.Minute),
+		}
+		mock.ExpectBegin()
+		mock.ExpectQuery("FROM user_model_token_cards WHERE user_id").WithArgs(42).
+			WillReturnRows(addModelTokenCardWithCostCap(modelTokenCardRows(), 7, 0, "1.00", "0", "0", "active", nil))
+		mock.ExpectQuery("ORDER BY priority DESC, expires_at ASC NULLS LAST, id ASC FOR UPDATE").
+			WithArgs(42, "{7}").WillReturnRows(addModelTokenCardWithCostCap(modelTokenCardRows(), 7, 0, "1.00", "0", "0", "active", nil))
+		mock.ExpectExec("UPDATE user_model_token_cards\\s+SET reserved_units = reserved_units \\+ \\$1,\\s+reserved_covered_cost").
+			WithArgs(int64(30), decimal.Zero, int64(7), sqlmock.AnyArg(), int64(5), "req-unknown", "gpt-6.3", p.ExpiresAt).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectCommit()
+
+		got, err := s.ReserveUnits(t.Context(), p)
+		require.NoError(t, err)
+		require.EqualValues(t, 30, got.ReservedUnits)
+		require.False(t, got.CostFullyReserved)
+	})
+
+	t.Run("cost_limited_card_splits_to_unlimited_fallback", func(t *testing.T) {
+		s, mock := modelTokenCardService(t)
+		p := service.ModelTokenCardReserveParams{
+			UserID: 42, APIKeyID: 5, RequestID: "req-split",
+			EstimatedModel: "gpt-6.3", Units: 100,
+			CoveredCost: decimal.RequireFromString("1.00"), CoveredCostKnown: true,
+			ExpiresAt: time.Now().Add(time.Minute),
+		}
+		mock.ExpectBegin()
+		cand := addModelTokenCardWithCostCap(modelTokenCardRows(), 7, 0, "0.40", "0", "0", "active", nil)
+		cand = addModelTokenCardWithCostCap(cand, 8, 0, nil, "0", "0", "active", nil)
+		mock.ExpectQuery("FROM user_model_token_cards WHERE user_id").WithArgs(42).WillReturnRows(cand)
+		locked := addModelTokenCardWithCostCap(modelTokenCardRows(), 7, 0, "0.40", "0", "0", "active", nil)
+		locked = addModelTokenCardWithCostCap(locked, 8, 0, nil, "0", "0", "active", nil)
+		mock.ExpectQuery("ORDER BY priority DESC, expires_at ASC NULLS LAST, id ASC FOR UPDATE").
+			WithArgs(42, "{7,8}").WillReturnRows(locked)
+		mock.ExpectExec("UPDATE user_model_token_cards\\s+SET reserved_units = reserved_units \\+ \\$1,\\s+reserved_covered_cost").
+			WithArgs(int64(40), decimal.RequireFromString("0.40"), int64(7), sqlmock.AnyArg(), int64(5), "req-split", "gpt-6.3", p.ExpiresAt).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectExec("UPDATE user_model_token_cards\\s+SET reserved_units = reserved_units \\+ \\$1, updated_at = NOW").
+			WithArgs(int64(60), int64(8), sqlmock.AnyArg(), int64(5), "req-split", "gpt-6.3", p.ExpiresAt).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectCommit()
+
+		got, err := s.ReserveUnits(t.Context(), p)
+		require.NoError(t, err)
+		require.EqualValues(t, 100, got.ReservedUnits)
+		require.True(t, got.ReservedCoveredCost.Equal(decimal.RequireFromString("0.40")))
+		require.True(t, got.CostFullyReserved)
+		require.Len(t, got.Reservations, 2)
+	})
+
+	t.Run("unlimited_partial_then_finite_cap_remainder", func(t *testing.T) {
+		s, mock := modelTokenCardService(t)
+		p := service.ModelTokenCardReserveParams{
+			UserID: 42, APIKeyID: 5, RequestID: "req-mix",
+			EstimatedModel: "gpt-6.3", Units: 100,
+			CoveredCost: decimal.RequireFromString("1.00"), CoveredCostKnown: true,
+			ExpiresAt: time.Now().Add(time.Minute),
+		}
+		mock.ExpectBegin()
+		cand := addModelTokenCardWithCostCap(modelTokenCardRows(), 7, 60, nil, "0", "0", "active", nil)
+		cand = addModelTokenCardWithCostCap(cand, 8, 0, "0.60", "0", "0", "active", nil)
+		mock.ExpectQuery("FROM user_model_token_cards WHERE user_id").WithArgs(42).WillReturnRows(cand)
+		locked := addModelTokenCardWithCostCap(modelTokenCardRows(), 7, 60, nil, "0", "0", "active", nil)
+		locked = addModelTokenCardWithCostCap(locked, 8, 0, "0.60", "0", "0", "active", nil)
+		mock.ExpectQuery("ORDER BY priority DESC, expires_at ASC NULLS LAST, id ASC FOR UPDATE").
+			WithArgs(42, "{7,8}").WillReturnRows(locked)
+		mock.ExpectExec("UPDATE user_model_token_cards\\s+SET reserved_units = reserved_units \\+ \\$1, updated_at = NOW").
+			WithArgs(int64(40), int64(7), sqlmock.AnyArg(), int64(5), "req-mix", "gpt-6.3", p.ExpiresAt).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectExec("UPDATE user_model_token_cards\\s+SET reserved_units = reserved_units \\+ \\$1,\\s+reserved_covered_cost").
+			WithArgs(int64(60), decimal.RequireFromString("0.60"), int64(8), sqlmock.AnyArg(), int64(5), "req-mix", "gpt-6.3", p.ExpiresAt).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectCommit()
+
+		got, err := s.ReserveUnits(t.Context(), p)
+		require.NoError(t, err)
+		require.EqualValues(t, 100, got.ReservedUnits)
+		require.True(t, got.ReservedCoveredCost.Equal(decimal.RequireFromString("0.60")))
+		require.True(t, got.CostFullyReserved)
+		require.Len(t, got.Reservations, 2)
+	})
+}
+
+func TestModelTokenCardUnitMultiplier(t *testing.T) {
+	defaultCard := &service.ModelTokenCard{ID: 1, TotalUnits: 1000}
+	require.True(t, defaultCard.EffectiveUnitMultiplier().Equal(decimal.NewFromInt(1)))
+	require.EqualValues(t, 100, defaultCard.ScaleUnitsForCard(100))
+	require.EqualValues(t, 100, defaultCard.MaxBaseUnitsForCardUnits(100))
+
+	card := &service.ModelTokenCard{
+		ID:             596,
+		TotalUnits:     5000000000,
+		UnitMultiplier: decimal.RequireFromString("1.30"),
+	}
+	require.EqualValues(t, 1300, card.ScaleUnitsForCard(1000))
+	require.EqualValues(t, 13, card.ScaleUnitsForCard(10))
+	require.EqualValues(t, 10, card.MaxBaseUnitsForCardUnits(14))
+	for _, avail := range []int64{1, 2, 13, 14, 100, 999, 1000} {
+		maxBase := card.MaxBaseUnitsForCardUnits(avail)
+		require.LessOrEqual(t, card.ScaleUnitsForCard(maxBase), avail)
+	}
+
+	raw, err := json.Marshal(card)
+	require.NoError(t, err)
+	require.NotContains(t, string(raw), "unit_multiplier")
+	require.NotContains(t, string(raw), "1.3")
 }

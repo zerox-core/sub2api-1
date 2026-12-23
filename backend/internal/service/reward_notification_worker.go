@@ -90,7 +90,7 @@ func (w *RewardNotificationWorker) deliver(ctx context.Context, job *RewardNotif
 	if err != nil {
 		return "", err
 	}
-	if card.UserID != job.UserID || (card.Status != ModelTokenCardStatusPendingClaim && card.Status != ModelTokenCardStatusActive) {
+	if card.UserID != job.UserID || (card.Status != ModelTokenCardStatusPendingClaim && card.Status != ModelTokenCardStatusActive && card.Status != ModelTokenCardStatusSealed && card.Status != ModelTokenCardStatusListed) {
 		return RewardNotificationSkipped, nil
 	}
 	user, err := w.users.GetByID(ctx, job.UserID)
@@ -138,16 +138,22 @@ func (s *NotificationEmailService) sendRewardCard(ctx context.Context, card *Mod
 	if card.ExpiresAt != nil {
 		expiry = card.ExpiresAt.UTC().Format(time.RFC3339)
 	}
+	maxCoveredCost := "Unlimited"
+	if card.MaxCoveredCost != nil {
+		maxCoveredCost = "$" + card.MaxCoveredCost.StringFixed(2)
+	}
 	return s.Send(ctx, NotificationEmailSendInput{
 		Event:          NotificationEmailEventRewardCardGranted,
 		RecipientEmail: address, RecipientName: firstNonEmpty(user.Username, address), UserID: card.UserID,
 		SourceType: "reward_card", SourceID: strconv.FormatInt(card.ID, 10),
 		Variables: map[string]string{
-			"card_title":       card.Title,
-			"total_tokens":     strconv.FormatInt(card.TotalUnits/RewardUnitsPerToken, 10),
-			"model_patterns":   strings.Join(card.ModelPatterns, ", "),
-			"expiry_time":      expiry,
-			"reward_cards_url": base + "/reward-cards",
+			"card_title":        card.Title,
+			"total_tokens":      strconv.FormatInt(card.TotalUnits/RewardUnitsPerToken, 10),
+			"max_covered_cost":  maxCoveredCost,
+			"used_covered_cost": "$" + card.UsedCoveredCost.StringFixed(2),
+			"model_patterns":    strings.Join(card.ModelPatterns, ", "),
+			"expiry_time":       expiry,
+			"reward_cards_url":  base + "/reward-cards",
 		},
 	})
 }

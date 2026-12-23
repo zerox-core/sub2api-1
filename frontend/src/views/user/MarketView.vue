@@ -122,6 +122,8 @@ const skuCards = computed(() =>
       theme: topCard?.theme || s.theme,
       cardCode: topCard?.card_code || `${s.code}-001`,
       totalUnits: s.units,
+      maxCoveredCost: topCard ? topCard.max_covered_cost : s.maxCoveredCost,
+      usedCoveredCost: topCard ? topCard.used_covered_cost : s.usedCoveredCost,
       usedUnits: 0,
       expiresAt: topCard?.expires_at ?? null,
       createdAt: topCard?.created_at,

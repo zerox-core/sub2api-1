@@ -207,6 +207,8 @@ function toHoloCard(item: api.GachaDrawResult) {
     displayLabel: item.display_label,
     theme: item.theme,
     totalUnits: item.total_units,
+    maxCoveredCost: item.max_covered_cost,
+    usedCoveredCost: item.used_covered_cost,
     usedUnits: 0,
     createdAt: item.created_at,
   })

@@ -18,7 +18,10 @@ func NewModelTokenCardService(repo ModelTokenCardRepository) *ModelTokenCardServ
 // New grants cannot supply prior consumption or claim/revocation timestamps.
 func prepareModelTokenCard(input *ModelTokenCard, now time.Time) (*ModelTokenCard, error) {
 	if input == nil || input.UserID <= 0 || input.TotalUnits <= 0 || len(input.ModelPatterns) == 0 ||
-		input.UsedUnits != 0 || input.ReservedUnits != 0 || input.ClaimedAt != nil || input.RevokedAt != nil {
+		input.UsedUnits != 0 || input.ReservedUnits != 0 || !input.UsedCoveredCost.IsZero() || !input.ReservedCoveredCost.IsZero() || input.ClaimedAt != nil || input.RevokedAt != nil {
+		return nil, ErrModelTokenCardInvalid
+	}
+	if !ValidateMaxCoveredCost(input.MaxCoveredCost) {
 		return nil, ErrModelTokenCardInvalid
 	}
 	c := *input

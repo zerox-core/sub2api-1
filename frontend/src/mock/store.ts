@@ -43,6 +43,8 @@ export interface Card {
   left: number
   price: number
   note: string
+  max_covered_cost?: string | number | null
+  used_covered_cost?: string | number
 }
 export interface Trade {
   time: number
@@ -138,7 +140,7 @@ export const usePreviewStore = defineStore('preview', () => {
   function issue(sku: number, status: Status = 'sealed', left = series[sku].units, note = ''): Card {
     const id = ++serial
     const code = `RC-2612-${String(++cardSeq).padStart(6, '0')}`
-    return { id, code, sku, status, left, price: 0, note }
+    return { id, code, sku, status, left, price: 0, note, max_covered_cost: null, used_covered_cost: 0 }
   }
   const cards = ref([
     issue(0, 'active', 84000),
