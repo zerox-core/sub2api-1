@@ -26,12 +26,6 @@
       <p class="mt-5 break-words text-sm text-gray-600 dark:text-dark-300">
         {{ t('rewardCards.models') }} · {{ card.model_patterns.join(', ') }}
       </p>
-      <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">
-        {{ t('rewardCards.costCap.used', { amount: formatCostAmount(card.used_covered_cost) }) }}
-        /
-        <span v-if="card.max_covered_cost != null">{{ formatCostAmount(card.max_covered_cost) }}</span>
-        <span v-else>{{ t('rewardCards.costCap.unlimited') }}</span>
-      </p>
       <p v-if="card.expires_at" class="mt-1 text-xs text-gray-500 dark:text-dark-400">
         {{ t('rewardCards.expiry', { date: formatDateTime(card.expires_at) }) }}
       </p>
@@ -64,7 +58,6 @@ import type { ModelTokenCard } from '@/api/rewardCards'
 import { cardBalance, cardStatus, useCardClock, useRewardCardsStore } from '@/stores/rewardCards'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { formatDateTime } from '@/utils/format'
-import { formatCostAmount } from '@/utils/rewardCard'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import ETokenGuide from './ETokenGuide.vue'

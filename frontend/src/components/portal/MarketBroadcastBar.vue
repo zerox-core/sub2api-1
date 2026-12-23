@@ -2,7 +2,6 @@
 import { onMounted, ref } from 'vue'
 import * as api from '@/api/portalEcosystem'
 import Icon from '@/components/icons/Icon.vue'
-import { formatCostAmount } from '@/utils/rewardCard'
 
 const emit = defineEmits<{
   (e: 'inspect', code: string): void
@@ -118,7 +117,6 @@ defineExpose({ reload: load })
           <span class="bb-arrow">→</span>
           <span class="bb-recip">{{ row.recipient_name }}</span>
           <strong class="bb-card">{{ row.display_label || row.sku_code }} {{ formatUnits(row.total_units) }}</strong>
-          <span class="bb-cap">{{ formatCostAmount(row.used_covered_cost) }} / {{ row.max_covered_cost == null ? '不限' : formatCostAmount(row.max_covered_cost) }}</span>
           <code class="bb-code">#{{ row.card_code }}</code>
         </button>
       </div>

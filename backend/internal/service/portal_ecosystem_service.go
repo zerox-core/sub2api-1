@@ -181,8 +181,8 @@ type MarketSKU struct {
 	DisplayLabel    string           `json:"display_label"`
 	Theme           string           `json:"theme,omitempty"`
 	TotalUnits      int64            `json:"total_units"`
-	MaxCoveredCost  *decimal.Decimal `json:"max_covered_cost,omitempty"`
-	UsedCoveredCost decimal.Decimal  `json:"used_covered_cost"`
+	MaxCoveredCost  *decimal.Decimal `json:"-"`
+	UsedCoveredCost decimal.Decimal  `json:"-"`
 	SealedCardIDs   []int64          `json:"sealed_card_ids"`
 }
 

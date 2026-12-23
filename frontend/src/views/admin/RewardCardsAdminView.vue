@@ -258,7 +258,7 @@
         <div class="flex min-w-0 flex-col justify-center gap-5 bg-gray-50 p-5 dark:bg-dark-900/60 sm:p-6">
           <div class="mx-auto w-full max-w-sm space-y-5">
             <h2 class="text-sm font-medium text-gray-600 dark:text-dark-300">{{ t('rewardCards.admin.preview') }}</h2>
-            <RewardCardHolographic :card="preview" />
+            <RewardCardHolographic :card="preview" :show-cost-cap="true" />
             <p class="text-sm text-gray-600 dark:text-dark-300">
               {{ grantStatusHint }} · {{ form.expiry ? t('rewardCards.expiry', { date: formatDateTime(form.expiry) }) : t('rewardCards.noExpiry') }}
             </p>

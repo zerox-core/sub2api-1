@@ -5,7 +5,6 @@ import { buildMarketHoloCard } from '@/composables/usePortalMarket'
 import RewardCardHolographic from '@/components/rewards/RewardCardHolographic.vue'
 import { classifyCardId, deriveCardPattern } from '@/components/rewards/cardPatterns'
 import Icon from '@/components/icons/Icon.vue'
-import { formatCostAmount } from '@/utils/rewardCard'
 
 const props = defineProps<{
   open: boolean
@@ -176,10 +175,6 @@ watch(
               <div class="prov-row">
                 <span>规格类目</span>
                 <strong>{{ data.title }}（{{ formatTokens(data.total_units) }} eToken）</strong>
-              </div>
-              <div class="prov-row">
-                <span>抵扣成本</span>
-                <strong>{{ formatCostAmount(data.used_covered_cost) }} / {{ data.max_covered_cost == null ? '不限上限' : formatCostAmount(data.max_covered_cost) }}</strong>
               </div>
               <div v-if="patternMeta" class="prov-row">
                 <span>封面涂装</span>

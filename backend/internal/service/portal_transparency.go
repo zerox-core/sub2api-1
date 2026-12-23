@@ -25,8 +25,8 @@ type MarketBroadcast struct {
 	DisplayLabel    string           `json:"display_label"`
 	Theme           string           `json:"theme"`
 	TotalUnits      int64            `json:"total_units"`
-	MaxCoveredCost  *decimal.Decimal `json:"max_covered_cost,omitempty"`
-	UsedCoveredCost decimal.Decimal  `json:"used_covered_cost"`
+	MaxCoveredCost  *decimal.Decimal `json:"-"`
+	UsedCoveredCost decimal.Decimal  `json:"-"`
 	ActorName       string           `json:"actor_name"`
 	RecipientName   string           `json:"recipient_name"`
 	CreatedAt       time.Time        `json:"created_at"`
@@ -49,8 +49,8 @@ type CardProvenance struct {
 	DisplayLabel    string                `json:"display_label"`
 	Theme           string                `json:"theme"`
 	TotalUnits      int64                 `json:"total_units"`
-	MaxCoveredCost  *decimal.Decimal      `json:"max_covered_cost,omitempty"`
-	UsedCoveredCost decimal.Decimal       `json:"used_covered_cost"`
+	MaxCoveredCost  *decimal.Decimal      `json:"-"`
+	UsedCoveredCost decimal.Decimal       `json:"-"`
 	Status          string                `json:"status"`
 	Source          string                `json:"source"`
 	IssuerName      string                `json:"issuer_name"`
@@ -85,8 +85,8 @@ type GachaDrawResult struct {
 	DisplayLabel    string           `json:"display_label"`
 	Theme           string           `json:"theme"`
 	TotalUnits      int64            `json:"total_units"`
-	MaxCoveredCost  *decimal.Decimal `json:"max_covered_cost,omitempty"`
-	UsedCoveredCost decimal.Decimal  `json:"used_covered_cost"`
+	MaxCoveredCost  *decimal.Decimal `json:"-"`
+	UsedCoveredCost decimal.Decimal  `json:"-"`
 	Tier            string           `json:"tier"`
 	TierLabel       string           `json:"tier_label"`
 	CostCents       int64            `json:"cost_cents"`

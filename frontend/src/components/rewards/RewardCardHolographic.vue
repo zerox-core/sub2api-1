@@ -60,7 +60,7 @@
             >
               <div class="fill h-full rounded-full" :class="{ low }" :style="{ width: balance.percent + '%' }" />
             </div>
-            <div class="mt-[1.5cqw] flex flex-wrap items-center gap-1 text-[length:2.55cqw] text-white/75">
+            <div v-if="showCostCap" class="mt-[1.5cqw] flex flex-wrap items-center gap-1 text-[length:2.55cqw] text-white/75">
               <span>{{ t('rewardCards.costCap.used', { amount: formatCostAmount(costCap.used) }) }}</span>
               <template v-if="costCap.unlimited">
                 <span>/ {{ t('rewardCards.costCap.unlimited') }}</span>
@@ -102,7 +102,7 @@ import { deriveCardPattern } from './cardPatterns'
 import { formatCostAmount } from '@/utils/rewardCard'
 
 const { t } = useI18n()
-const props = defineProps<{ card: ModelTokenCard; compact?: boolean }>()
+const props = defineProps<{ card: ModelTokenCard; compact?: boolean; showCostCap?: boolean }>()
 const now = useCardClock()
 const pattern = computed(() =>
   deriveCardPattern({

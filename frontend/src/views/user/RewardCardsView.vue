@@ -80,12 +80,6 @@
               </button>
             </template>
           </div>
-          <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">
-            {{ t('rewardCards.costCap.used', { amount: formatCostAmount(card.used_covered_cost) }) }}
-            /
-            <span v-if="card.max_covered_cost != null">{{ formatCostAmount(card.max_covered_cost) }}</span>
-            <span v-else>{{ t('rewardCards.costCap.unlimited') }}</span>
-          </p>
         </section>
       </div>
       <div v-else-if="!store.error" class="card empty-state py-14 text-center">
@@ -144,13 +138,6 @@
                     <span>{{ formatDateTime(entry.created_at) }}</span>
                     <span>{{ t('rewardCards.balanceAfter', { tokens: (entry.remaining_after / UNITS_PER_TOKEN).toLocaleString() }) }}</span>
                   </div>
-                  <div class="mt-1 flex flex-wrap justify-between gap-1 text-xs text-gray-500 dark:text-dark-400">
-                    <span>{{ t('rewardCards.costCap.covered', { amount: formatLedgerCostAmount(entry.covered_cost) }) }}</span>
-                    <span v-if="entry.remaining_cost_after != null">
-                      {{ t('rewardCards.costCap.remaining', { amount: formatLedgerCostAmount(entry.remaining_cost_after) }) }}
-                    </span>
-                    <span v-else>{{ t('rewardCards.costCap.unlimited') }}</span>
-                  </div>
                 </li>
               </ul>
             </div>
@@ -180,7 +167,6 @@ import { useAppStore } from '@/stores/app'
 import { UNITS_PER_TOKEN, useRewardCardsStore } from '@/stores/rewardCards'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { formatDateTime } from '@/utils/format'
-import { formatCostAmount, formatLedgerCostAmount } from '@/utils/rewardCard'
 
 const { t } = useI18n()
 const app = useAppStore()

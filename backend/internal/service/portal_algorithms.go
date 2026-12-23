@@ -77,8 +77,8 @@ type MarketListing struct {
 	Theme           string           `json:"theme,omitempty"`
 	TotalUnits      int64            `json:"total_units,omitempty"`
 	UsedUnits       int64            `json:"used_units,omitempty"`
-	MaxCoveredCost  *decimal.Decimal `json:"max_covered_cost,omitempty"`
-	UsedCoveredCost decimal.Decimal  `json:"used_covered_cost"`
+	MaxCoveredCost  *decimal.Decimal `json:"-"`
+	UsedCoveredCost decimal.Decimal  `json:"-"`
 	ExpiresAt       *time.Time       `json:"expires_at,omitempty"`
 }
 

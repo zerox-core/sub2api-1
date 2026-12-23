@@ -1184,7 +1184,7 @@ var notificationEmailOfficialTemplates = map[string]map[string]notificationEmail
 <div style="background:#191923;color:#f6d48a;border-radius:16px;padding:24px">
   <strong>{{card_title}}</strong>
   <div style="font-size:28px;font-weight:bold">{{total_tokens}} eToken</div>
-  <div style="color:#fff">Cost cap ・ {{max_covered_cost}}<br>Covered cost used ・ {{used_covered_cost}}<br>Eligible models ・ {{model_patterns}}<br>Expires ・ {{expiry_time}}</div>
+  <div style="color:#fff">Eligible models ・ {{model_patterns}}<br>Expires ・ {{expiry_time}}</div>
 </div>
 <p>Open your cards to check the terms and claim this reward if required.</p>
 <p><a class="button" href="{{reward_cards_url}}">View reward cards</a></p>
@@ -1197,7 +1197,7 @@ var notificationEmailOfficialTemplates = map[string]map[string]notificationEmail
 <div style="background:#191923;color:#f6d48a;border-radius:16px;padding:24px">
   <strong>{{card_title}}</strong>
   <div style="font-size:28px;font-weight:bold">{{total_tokens}} eToken</div>
-  <div style="color:#fff">最高抵扣上限 ・ {{max_covered_cost}}<br>已抵扣金额 ・ {{used_covered_cost}}<br>适用模型 ・ {{model_patterns}}<br>到期时间 ・ {{expiry_time}}</div>
+  <div style="color:#fff">适用模型 ・ {{model_patterns}}<br>到期时间 ・ {{expiry_time}}</div>
 </div>
 <p>请在奖励卡页面查看使用规则。如卡片显示「待领取」，请先领取再使用。</p>
 <p><a class="button" href="{{reward_cards_url}}">查看奖励卡</a></p>

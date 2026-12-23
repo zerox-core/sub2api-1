@@ -127,14 +127,20 @@ func TestRewardCardHTTPContracts(t *testing.T) {
 	mock.ExpectQuery("FROM user_model_token_cards WHERE user_id").WithArgs(7).WillReturnRows(rewardCardRows("pending_claim"))
 	data := rewardRequest(t, router, "GET", "/reward-cards?user_id=8", "", 200)
 	require.Equal(t, "42", data.Get("cards.0.id").Raw)
+	require.False(t, data.Get("cards.0.max_covered_cost").Exists())
+	require.False(t, data.Get("cards.0.used_covered_cost").Exists())
+	require.False(t, data.Get("cards.0.reserved_covered_cost").Exists())
+	require.False(t, data.Get("cards.0.unit_multiplier").Exists())
 	// Claim now transitions pending_claim -> sealed (unactivated / tradable)
 	mock.ExpectQuery("UPDATE user_model_token_cards .*SET status = 'sealed'.*AND user_id").WithArgs(42, 7).WillReturnRows(rewardCardRows("sealed"))
 	data = rewardRequest(t, router, "POST", "/reward-cards/42/claim", "", 200)
 	require.Equal(t, "sealed", data.Get("card.status").String())
+	require.False(t, data.Get("card.used_covered_cost").Exists())
 	// Manual activate transitions sealed -> active
 	mock.ExpectQuery("UPDATE user_model_token_cards .*SET status = 'active'.*status = 'sealed'").WithArgs(42, 7).WillReturnRows(rewardCardRows("active"))
 	data = rewardRequest(t, router, "POST", "/reward-cards/42/activate", "", 200)
 	require.Equal(t, "active", data.Get("card.status").String())
+	require.False(t, data.Get("card.used_covered_cost").Exists())
 	mock.ExpectQuery("FROM user_model_token_card_ledgers WHERE card_id .*AND user_id").WithArgs(42, 7, 20, 40).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}))
 	mock.ExpectQuery("SELECT COUNT.*FROM user_model_token_card_ledgers").WithArgs(42, 7).
