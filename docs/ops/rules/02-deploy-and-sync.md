@@ -20,10 +20,14 @@
 2. **构建带时间戳的新镜像**：
    - 使用语义化版本标签（例如 `sub2api-ag-quota:<feature>-YYYYMMDD`），不覆盖旧标签以便秒级回滚。
 3. **切换并验证**：
-   - 更新 `docker-compose.yml` 镜像标签并 `sudo docker compose up -d sub2api`。
+   - 更新 `docker-compose.yml` 镜像标签并 `sudo docker compose up -d --no-deps sub2api`（不触碰 PostgreSQL 与 Redis）。
    - 必须验证：`curl -fsS https://api.zeroxcore.tech/health` 返回 `200`，检查 `sudo docker logs --tail 50 sub2api` 无启动报错，并完成一次真实对话/接口冒烟测试。
 4. **秒级回滚**：
-   - 若新版本异常，直接恢复备份的 `docker-compose.yml` 并 `sudo docker compose up -d sub2api`。
+   - 若新版本异常，直接恢复备份的 `docker-compose.yml` 并 `sudo docker compose up -d --no-deps sub2api`。
+5. **镜像扁平化与磁盘清理红线**：
+   - 严禁连续使用 `FROM sub2api-ag-quota:<prev>` 叠加二进制层（多次叠加会导致镜像膨胀至 2GB+）。
+   - 统一维护干净的运行基础镜像 `sub2api-runtime-base:alpine3.21`（复刻仓库 `Dockerfile` Stage 3 & Stage 4：本地 `postgres:18-alpine` 的 `pg_dump/psql/libpq.so.5*` + `alpine:3.21` 9 个运行时包 + `sub2api` 1000:1000 + `resources/` + `docker-entrypoint.sh`，保持默认 `root` 启动由 `su-exec` 降权）。后续每次发版仅 `FROM sub2api-runtime-base:alpine3.21` 叠加单层 `/app/sub2api`。
+   - 清理旧镜像与 Build Cache 前，必须确保线上新镜像稳定且至少保留一份可独立恢复的扁平回滚镜像；严禁触碰任何 Docker 卷或业务数据目录。
 
 ## 3. 数据库直改规范
 

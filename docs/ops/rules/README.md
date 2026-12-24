@@ -13,7 +13,7 @@
 
 | 容器名 | 镜像 / 用途 | 内存限制 | 备注 |
 | --- | --- | --- | --- |
-| `sub2api` | `sub2api-ag-quota:zcode-sticky-20261219` | `768m` | 核心网关（Go 嵌入前端，监听 `127.0.0.1:8080`） |
+| `sub2api` | `sub2api-ag-quota:admin-users-panel-20261224` | `768m` | 核心网关（Go 嵌入前端，监听 `127.0.0.1:8080`；后续发版统一基于 `sub2api-runtime-base:alpine3.21` 扁平构建） |
 | `sub2api-postgres` | `postgres:18-alpine` | - | 库名 `sub2api`，用户 `sub2api` |
 | `sub2api-redis` | `redis:8-alpine` | - | 无密码；执行 `redis-cli` 时需 `env -u REDISCLI_AUTH` |
 | `llm-copilot` | `llm-hub-copilot-api:patching-20261130` | `192m` | 网络别名 `copilot-api`，监听 `4141`，东京直连 |
@@ -30,3 +30,4 @@
 - [03-troubleshooting-and-alerts.md](./03-troubleshooting-and-alerts.md) - 延迟/报错排障剧本、邮件告警配置与证书续期检查
 - [04-security-redlines.md](./04-security-redlines.md) - 安全红线、只读先行与变更回读验证纪律
 - [05-account-replenishment.md](./05-account-replenishment.md) - OpenAI OAuth Plus 补号入库标准、分组挂载、A/B 出口分配与坏号下线
+- [06-group-pricing-and-image-routing.md](./06-group-pricing-and-image-routing.md) - OpenAI 分组分层定价、API Key 兜底队列、长上下文计费、生图原价配置与奖励卡口径红线
