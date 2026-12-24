@@ -304,33 +304,124 @@
           @sort="handleSort"
           @update:selected-keys="handleSelectedKeysUpdate"
         >
-          <template #cell-email="{ value }">
-            <div class="flex items-center gap-2">
+          <template #header-email="{ column }">
+            <div class="flex items-center gap-1.5">
+              <span class="truncate">{{ column.label }}</span>
               <div
-                class="flex h-8 w-8 items-center justify-center rounded-full bg-primary-100 dark:bg-primary-900/30"
+                class="inline-flex shrink-0 rounded-md border border-gray-200 bg-gray-100/90 p-0.5 text-[10px] font-medium normal-case tracking-normal dark:border-dark-600 dark:bg-dark-800"
+                @click.stop
               >
-                <span class="text-sm font-medium text-primary-700 dark:text-primary-300">
-                  {{ value.charAt(0).toUpperCase() }}
-                </span>
+                <button
+                  type="button"
+                  class="rounded px-1.5 py-0.5 transition-colors"
+                  :class="userIdentityMode === 'email'
+                    ? 'bg-white text-primary-600 shadow-sm dark:bg-dark-700 dark:text-primary-400'
+                    : 'text-gray-500 hover:text-gray-700 dark:text-dark-400 dark:hover:text-dark-200'"
+                  @click.stop="setUserIdentityMode('email')"
+                >
+                  邮箱
+                </button>
+                <button
+                  type="button"
+                  class="rounded px-1.5 py-0.5 transition-colors"
+                  :class="userIdentityMode === 'username'
+                    ? 'bg-white text-primary-600 shadow-sm dark:bg-dark-700 dark:text-primary-400'
+                    : 'text-gray-500 hover:text-gray-700 dark:text-dark-400 dark:hover:text-dark-200'"
+                  @click.stop="setUserIdentityMode('username')"
+                >
+                  用户名
+                </button>
               </div>
-              <span class="font-medium text-gray-900 dark:text-white">{{ value }}</span>
             </div>
           </template>
 
-          <template #cell-username="{ value }">
-            <span class="text-sm text-gray-700 dark:text-gray-300">{{ value || '-' }}</span>
+          <template #cell-email="{ row }">
+            <div
+              class="flex items-center gap-2"
+              :title="userIdentityMode === 'email'
+                ? (row.username ? `用户名: ${row.username}` : row.email)
+                : row.email"
+            >
+              <div
+                class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary-100 dark:bg-primary-900/30"
+              >
+                <span class="text-sm font-medium text-primary-700 dark:text-primary-300">
+                  {{ getUserIdentityDisplay(row).charAt(0).toUpperCase() }}
+                </span>
+              </div>
+              <div class="min-w-0">
+                <span
+                  class="block truncate font-medium"
+                  :class="userIdentityMode === 'username' && !row.username?.trim()
+                    ? 'text-gray-500 dark:text-dark-400'
+                    : 'text-gray-900 dark:text-white'"
+                >
+                  {{ getUserIdentityDisplay(row) }}
+                </span>
+                <span
+                  v-if="userIdentityMode === 'username' && !row.username?.trim()"
+                  class="text-[11px] text-gray-400 dark:text-dark-500"
+                >
+                  未设用户名
+                </span>
+              </div>
+            </div>
           </template>
 
-          <template #cell-notes="{ value }">
-            <div class="max-w-xs">
-              <span
-                v-if="value"
-                :title="value.length > 30 ? value : undefined"
-                class="block truncate text-sm text-gray-600 dark:text-gray-400"
+          <template #cell-notes="{ row }">
+            <div v-if="editingNoteUserId === row.id" class="flex min-w-[180px] max-w-xs items-center gap-1" @click.stop>
+              <input
+                v-model="editingNoteDraft"
+                type="text"
+                class="input h-7 flex-1 px-2 text-xs"
+                placeholder="输入用户备注..."
+                :disabled="savingNote"
+                @keyup.enter="saveInlineNote(row)"
+                @keyup.esc="cancelInlineNote"
+              />
+              <button
+                type="button"
+                class="rounded bg-primary-600 px-2 py-1 text-xs font-medium text-white hover:bg-primary-700 disabled:opacity-50"
+                :disabled="savingNote"
+                @click="saveInlineNote(row)"
               >
-                {{ value.length > 30 ? value.substring(0, 25) + '...' : value }}
+                保存
+              </button>
+              <button
+                type="button"
+                class="rounded px-1.5 py-1 text-xs text-gray-500 hover:bg-gray-100 dark:text-dark-400 dark:hover:bg-dark-700"
+                :disabled="savingNote"
+                @click="cancelInlineNote"
+              >
+                取消
+              </button>
+            </div>
+            <div v-else class="group/note flex max-w-xs items-center gap-1.5">
+              <span
+                v-if="row.notes"
+                :title="row.notes"
+                class="cursor-pointer truncate text-sm text-gray-700 hover:text-primary-600 dark:text-gray-300 dark:hover:text-primary-400"
+                @click.stop="startInlineNote(row)"
+              >
+                {{ row.notes }}
               </span>
-              <span v-else class="text-sm text-gray-400">-</span>
+              <button
+                v-else
+                type="button"
+                class="text-xs text-gray-400 transition-colors hover:text-primary-600 dark:text-dark-500 dark:hover:text-primary-400"
+                @click.stop="startInlineNote(row)"
+              >
+                + 添加备注
+              </button>
+              <button
+                v-if="row.notes"
+                type="button"
+                class="shrink-0 rounded p-0.5 text-gray-400 opacity-0 transition-opacity hover:bg-gray-100 hover:text-primary-600 group-hover/note:opacity-100 dark:hover:bg-dark-700 dark:hover:text-primary-400"
+                title="编辑备注"
+                @click.stop="startInlineNote(row)"
+              >
+                <Icon name="edit" size="xs" />
+              </button>
             </div>
           </template>
 
@@ -748,6 +839,26 @@
         <div class="py-1">
           <template v-for="user in users" :key="user.id">
             <template v-if="user.id === activeMenuId">
+              <!-- User Usage Dashboard -->
+              <button
+                @click="handleViewUsageDashboard(user); closeActionMenu()"
+                class="flex w-full items-center gap-2 px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-700"
+              >
+                <Icon name="chartBar" size="sm" class="text-primary-500" :stroke-width="2" />
+                用户数据面板
+              </button>
+
+              <!-- Grant Reward Card -->
+              <button
+                @click="handleGrantRewardCard(user); closeActionMenu()"
+                class="flex w-full items-center gap-2 px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-700"
+              >
+                <Icon name="gift" size="sm" class="text-amber-500" :stroke-width="2" />
+                发放奖励卡
+              </button>
+
+              <div class="my-1 border-t border-gray-100 dark:border-dark-700"></div>
+
               <!-- View API Keys -->
               <button
                 @click="handleViewApiKeys(user); closeActionMenu()"
@@ -851,6 +962,20 @@
     <UserAllowedGroupsModal :show="showAllowedGroupsModal" :user="allowedGroupsUser" @close="closeAllowedGroupsModal" @success="loadUsers" />
     <UserBalanceModal :show="showBalanceModal" :user="balanceUser" :operation="balanceOperation" @close="closeBalanceModal" @success="loadUsers" />
     <UserBalanceHistoryModal :show="showBalanceHistoryModal" :user="balanceHistoryUser" @close="closeBalanceHistoryModal" @deposit="handleDepositFromHistory" @withdraw="handleWithdrawFromHistory" />
+    <UserUsageDashboardModal
+      ref="usageDashboardModalRef"
+      :show="showUsageDashboardModal"
+      :user="usageDashboardUser"
+      @close="closeUsageDashboardModal"
+      @grant-reward-card="handleGrantRewardCard"
+      @deposit="handleDeposit"
+    />
+    <UserGrantRewardCardModal
+      :show="showGrantRewardCardModal"
+      :user="grantRewardCardUser"
+      @close="closeGrantRewardCardModal"
+      @success="handleGrantRewardCardSuccess"
+    />
     <GroupReplaceModal :show="showGroupReplaceModal" :user="groupReplaceUser" :old-group="groupReplaceOldGroup" :all-groups="allGroups" @close="closeGroupReplaceModal" @success="loadUsers" />
     <UserAttributesConfigModal :show="showAttributesModal" @close="handleAttributesModalClose" />
   </AppLayout>
@@ -894,6 +1019,8 @@ import UserApiKeysModal from '@/components/admin/user/UserApiKeysModal.vue'
 import UserAllowedGroupsModal from '@/components/admin/user/UserAllowedGroupsModal.vue'
 import UserBalanceModal from '@/components/admin/user/UserBalanceModal.vue'
 import UserBalanceHistoryModal from '@/components/admin/user/UserBalanceHistoryModal.vue'
+import UserUsageDashboardModal from '@/components/admin/user/UserUsageDashboardModal.vue'
+import UserGrantRewardCardModal from '@/components/admin/user/UserGrantRewardCardModal.vue'
 import GroupReplaceModal from '@/components/admin/user/GroupReplaceModal.vue'
 
 const appStore = useAppStore()
@@ -954,7 +1081,6 @@ function isRateDiscountActive(expiresAt?: string | null): boolean {
 const allColumns = computed<Column[]>(() => [
   { key: 'email', label: t('admin.users.columns.user'), sortable: true },
   { key: 'id', label: t('admin.users.columns.id'), sortable: true },
-  { key: 'username', label: t('admin.users.columns.username'), sortable: true },
   { key: 'notes', label: t('admin.users.columns.notes'), sortable: false },
   // Dynamic attribute columns
   ...attributeColumns.value,
@@ -988,11 +1114,11 @@ const hiddenColumns = reactive<Set<string>>(new Set())
 
 // Default hidden columns (columns hidden by default on first load)
 const DEFAULT_HIDDEN_COLUMNS = [
-  'notes', 'groups', 'subscriptions', 'usage', 'concurrency',
+  'groups', 'subscriptions', 'usage', 'concurrency',
   'usage_anthropic', 'usage_openai', 'usage_gemini', 'usage_antigravity',
   'balance_platform_quota'
 ]
-const REMOVED_COLUMNS = new Set(['last_login_at'])
+const REMOVED_COLUMNS = new Set(['last_login_at', 'username'])
 // 强制可见列：加载时会被强制移出 hiddenColumns，并在列设置 UI 上 disabled。
 // 当前没有列需要强制可见 —— last_active_at 已改为可被用户隐藏。
 const FORCED_VISIBLE_COLUMNS = new Set<string>()
@@ -1003,10 +1129,13 @@ const HIDDEN_COLUMNS_KEY = 'user-hidden-columns'
 // 并在 VERSION_NEW_HIDDEN_COLUMNS 中登记该版本新增的 key。
 // 这样老用户升级后这些新列会被自动隐藏一次，而不会影响他们对其它老列的偏好。
 const COLUMN_SETTINGS_VERSION_KEY = 'user-column-settings-version'
-const COLUMN_SETTINGS_VERSION = 3
+const COLUMN_SETTINGS_VERSION = 4
 const VERSION_NEW_HIDDEN_COLUMNS: Record<number, string[]> = {
   2: ['usage_anthropic', 'usage_openai', 'usage_gemini', 'usage_antigravity'],
   3: ['balance_platform_quota']
+}
+const VERSION_NEW_VISIBLE_COLUMNS: Record<number, string[]> = {
+  4: ['notes']
 }
 
 // Load saved column settings
@@ -1019,7 +1148,7 @@ const loadSavedColumns = () => {
         .filter(key => !REMOVED_COLUMNS.has(key) && !FORCED_VISIBLE_COLUMNS.has(key))
         .forEach(key => hiddenColumns.add(key))
 
-      // 老用户升级：把每个未应用过的版本里新增的默认隐藏列自动追加到 hiddenColumns。
+      // 老用户升级：应用各版本新增默认隐藏/默认显示列。
       const storedVersion = Number(localStorage.getItem(COLUMN_SETTINGS_VERSION_KEY) ?? '1')
       if (storedVersion < COLUMN_SETTINGS_VERSION) {
         let mutated = false
@@ -1028,6 +1157,12 @@ const loadSavedColumns = () => {
             if (REMOVED_COLUMNS.has(key) || FORCED_VISIBLE_COLUMNS.has(key)) continue
             if (!hiddenColumns.has(key)) {
               hiddenColumns.add(key)
+              mutated = true
+            }
+          }
+          for (const key of VERSION_NEW_VISIBLE_COLUMNS[v] ?? []) {
+            if (hiddenColumns.has(key)) {
+              hiddenColumns.delete(key)
               mutated = true
             }
           }
@@ -1117,7 +1252,7 @@ const searchQuery = ref('')
 const USER_SORT_STORAGE_KEY = 'admin-users-table-sort'
 const loadInitialSortState = (): { sort_by: string; sort_order: 'asc' | 'desc' } => {
   const fallback = { sort_by: 'created_at', sort_order: 'desc' as 'asc' | 'desc' }
-  const sortable = new Set(['email', 'id', 'username', 'role', 'balance', 'concurrency', 'status', 'last_used_at', 'last_active_at', 'created_at'])
+  const sortable = new Set(['email', 'id', 'role', 'balance', 'concurrency', 'status', 'last_used_at', 'last_active_at', 'created_at'])
   try {
     const raw = localStorage.getItem(USER_SORT_STORAGE_KEY)
     if (!raw) return fallback
@@ -1542,7 +1677,7 @@ const openActionMenu = (user: AdminUser, e: MouseEvent) => {
 
     const rect = target.getBoundingClientRect()
     const menuWidth = 200
-    const menuHeight = 240
+    const menuHeight = 330
     const padding = 8
     const viewportWidth = window.innerWidth
     const viewportHeight = window.innerHeight
@@ -1635,6 +1770,106 @@ const balanceOperation = ref<'add' | 'subtract'>('add')
 // Balance History modal state
 const showBalanceHistoryModal = ref(false)
 const balanceHistoryUser = ref<AdminUser | null>(null)
+
+// User identity column display mode (email vs username, default: email)
+type UserIdentityMode = 'email' | 'username'
+const USER_IDENTITY_MODE_KEY = 'admin-users-identity-mode'
+const loadUserIdentityMode = (): UserIdentityMode => {
+  try {
+    return localStorage.getItem(USER_IDENTITY_MODE_KEY) === 'username' ? 'username' : 'email'
+  } catch {
+    return 'email'
+  }
+}
+const userIdentityMode = ref<UserIdentityMode>(loadUserIdentityMode())
+const setUserIdentityMode = (mode: UserIdentityMode) => {
+  userIdentityMode.value = mode
+  try {
+    localStorage.setItem(USER_IDENTITY_MODE_KEY, mode)
+  } catch (e) {
+    console.error('Failed to persist user identity display mode:', e)
+  }
+}
+const getUserIdentityDisplay = (user: AdminUser): string => {
+  if (userIdentityMode.value === 'username') {
+    return user.username?.trim() || user.email
+  }
+  return user.email
+}
+
+// Inline notes editing
+const editingNoteUserId = ref<number | null>(null)
+const editingNoteDraft = ref('')
+const savingNote = ref(false)
+
+const startInlineNote = (user: AdminUser) => {
+  editingNoteUserId.value = user.id
+  editingNoteDraft.value = user.notes ?? ''
+}
+
+const cancelInlineNote = () => {
+  editingNoteUserId.value = null
+  editingNoteDraft.value = ''
+}
+
+const saveInlineNote = async (user: AdminUser) => {
+  if (savingNote.value) return
+  const nextNotes = editingNoteDraft.value.trim()
+  if (nextNotes === (user.notes ?? '').trim()) {
+    cancelInlineNote()
+    return
+  }
+  savingNote.value = true
+  try {
+    const updated = await adminAPI.users.update(user.id, { notes: nextNotes })
+    const row = users.value.find((u) => u.id === user.id)
+    if (row) {
+      row.notes = updated.notes ?? nextNotes
+      row.updated_at = updated.updated_at
+    }
+    appStore.showSuccess('备注已更新')
+    cancelInlineNote()
+  } catch (error: any) {
+    appStore.showError(error.response?.data?.detail || error.message || '更新备注失败')
+  } finally {
+    savingNote.value = false
+  }
+}
+
+// User Usage Dashboard modal state
+const usageDashboardModalRef = ref<InstanceType<typeof UserUsageDashboardModal> | null>(null)
+const showUsageDashboardModal = ref(false)
+const usageDashboardUser = ref<AdminUser | null>(null)
+
+const handleViewUsageDashboard = (user: AdminUser) => {
+  usageDashboardUser.value = user
+  showUsageDashboardModal.value = true
+}
+
+const closeUsageDashboardModal = () => {
+  showUsageDashboardModal.value = false
+  usageDashboardUser.value = null
+}
+
+// Grant Reward Card modal state
+const showGrantRewardCardModal = ref(false)
+const grantRewardCardUser = ref<AdminUser | null>(null)
+
+const handleGrantRewardCard = (user: AdminUser) => {
+  grantRewardCardUser.value = user
+  showGrantRewardCardModal.value = true
+}
+
+const closeGrantRewardCardModal = () => {
+  showGrantRewardCardModal.value = false
+  grantRewardCardUser.value = null
+}
+
+const handleGrantRewardCardSuccess = () => {
+  if (showUsageDashboardModal.value) {
+    usageDashboardModalRef.value?.reload()
+  }
+}
 
 // 计算剩余天数
 const getDaysRemaining = (expiresAt: string): number => {
